@@ -4,6 +4,7 @@ export const sectionPlates={
   ['skull-front','Front · facial bones'],['skull-side','Side · bones and sutures'],['skull-back','Back · sagittal and lambdoid sutures'],
   ['skull-base','Inferior · openings and hard palate'],['lm7-cranial-fossae','Superior · cranial fossae'],['lm7-skull-fossae-lateral','Side · temporal fossae'],
   ['lm7-superior-base-extra','Superior · cranial openings'],['sinuses','Front · paranasal sinuses'],['lm7-orbit-detail','Front · orbit and openings'],
+  ['orbit-walls','Front · seven bones of the orbit'],['orbit-deep-wall','Detail · medial wall and posterior floor'],
   ['lm7-septum-extra','Midline · nasal septum'],['lm7-ethmoid-extra','Front · nasal conchae'],['lm7-hyoid-regions','Front · hyoid'],['mandible','Medial ramus · mandible']
  ]},
  '7.3':{title:'Spine · compare regions and their support',lead:'Notice how the vertebral body, processes and openings change with viewing angle and region.',views:[

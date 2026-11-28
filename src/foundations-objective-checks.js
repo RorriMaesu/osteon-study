@@ -337,7 +337,8 @@ Object.assign(objectiveChecks, {
    "What general repair process tends to slow as tissues age?",
    "Regeneration",
    "Which type of muscle forms a fibrous scar after a substantial injury to the heart?",
-   "Cardiac muscle"
+    "Cardiac muscle",
+    3
   ],
   [
    "What regulated cell-death process can be evaded by malignant cells?",

@@ -1,5 +1,6 @@
 import {plates} from './representations.js';
 import {sectionPlates} from './section-plates.js';
+import {skeletalPracticals} from './skeletal-practicals.js';
 import {foundationsVisuals} from './visual-foundations.js';
 import {systemsVisuals} from './visual-systems.js';
 import {lessonTextbookArt} from './textbook-figures.js';
@@ -107,7 +108,8 @@ function renderPlate(root,config,e){
 export function renderSectionDiagrams(root,section,e,practice){
  const schematic=diagrams[section],source=sectionPlates[section];
  if(!schematic&&!source)return false;
- const tabs=[...(schematic?[['diagram','Interactive diagram']]:[]),...(source?[['plates','Locate structures']]:[]),['practice','Guided practice']];
+ const practical=skeletalPracticals[section];
+ const tabs=[...(practical?[['practical',practical.label]]:[]),...(schematic?[['diagram','Interactive diagram']]:[]),...(source?[['plates','Locate structures']]:[]),['practice','Guided practice']];
  root.innerHTML=`<nav class="section-diagram-tabs section-diagram-nav" aria-label="Lesson activities">${tabs.map(([id,name])=>`<button type="button" data-diagram-tab="${id}" aria-pressed="false">${name}</button>`).join('')}</nav><div class="section-diagram-content"></div>`;
  const content=root.querySelector('.section-diagram-content'),buttons=[...root.querySelectorAll('[data-diagram-tab]')];
  const panels=new Map();
@@ -119,6 +121,7 @@ export function renderSectionDiagrams(root,section,e,practice){
    panel=document.createElement('div');
    panels.set(id,panel);
    content.replaceChildren(panel);
+   if(id==='practical'){practical.mount(panel);return;}
    if(id==='practice'){practice(panel);return;}
    const current=id==='plates'?source:schematic;
    panel.innerHTML=`<h3>${e(current.title)}</h3><div class="section-diagram-body"></div>`;

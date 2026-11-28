@@ -1554,7 +1554,7 @@
     "prompt": "Name the structure at the highlighted marker.",
     "explanation": "Rope-like protein fibers resist tension and help anchor cells and organelles.",
     "source": "OpenStax §3.2",
-    "objectives": [],
+    "objectives": ["3.2.3"],
     "type": "identify",
     "answer": "Intermediate filament",
     "aliases": [

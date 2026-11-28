@@ -1,4 +1,5 @@
 import {transferAuthor} from './transfer-author.js';
+import {orbitalBones} from './orbital-bones.js';
 const {items,m,t,f,x,s}=transferAuthor();
 f('7.2',2,'skull-side','Coronal suture','Name target 1 on the lateral-skull source view.','Coronal suture',[],'The coronal suture joins the frontal bone to the parietal bones. The sagittal suture lies between the paired parietals.');
 f('7.2',7,'skull-base','Foramen magnum','Identify the large opening marked 1 on the inferior cranial base.','Foramen magnum',[],'The foramen magnum is the large occipital opening through which the brainstem continues as the spinal cord.');
@@ -40,4 +41,17 @@ m('7.5',1,'What is the best description of a fontanelle before its normal closur
 m('7.5',1,'What remains possible after a broad infant fontanelle closes?','Neighboring bones can still be joined by a fibrous suture',['All cranial and facial bones must become one solid bone','The fontanelle must become a freely movable synovial joint','The closure must remove every cranial nerve opening'],'Fontanelle closure narrows the broad developmental gap; it does not imply universal bony fusion of adult skull bones.');
 m('7.5',2,'Why should developmental vertebral elements and adult vertebral bones be counted separately?','Some inferior vertebral elements normally fuse into larger adult bones',['Every adult cervical vertebra normally splits into two bones','The usual adult thoracic region gains twelve new vertebrae','All lumbar vertebrae disappear when standing begins'],'Sacral and commonly coccygeal elements fuse. The developmental count of elements is therefore different from the adult count of separate bones.');
 m('7.5',2,'Which tissue model is replaced during endochondral development of vertebral elements?','Hyaline cartilage',['Dense tendon collagen','Synovial cavity fluid','Mature compact bone'],'Vertebral elements develop through cartilage models and ossification centers. Endochondral development replaces cartilage with bone.');
+const orbitalPrompts=[
+ 'Which bone forms most of the marked orbital roof?',
+ 'Identify the marked bone where the lateral orbital rim meets the cheek.',
+ 'Which bone contributes the marked region of the deep lateral wall?',
+ 'Name the marked bone forming most of the orbital floor.',
+ 'Which thin orbital plate forms the marked broad part of the medial wall?',
+ 'Identify the marked medial-wall bone anterior to the ethmoid.',
+ 'Name the bone whose small orbital process is marked on the posterior floor.'
+];
+for(const [i,bone] of orbitalBones.entries()){
+ const aliases=bone.name==='Maxilla'?['Maxillary bone']:[bone.name.replace(' bone','')];
+ f('7.2',5,bone.detail?'orbit-deep-wall':'orbit-walls',bone.name,orbitalPrompts[i],bone.name,aliases,bone.role);
+}
 export const transfer7=items;

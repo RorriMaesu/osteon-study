@@ -27,6 +27,13 @@ export function renderChapter11Activity(root,lesson,e,{openFigure,openAtlas,save
  }
  root.innerHTML='<div class="control-row" aria-label="Section activities"><button type="button" data-region-tab="cards">Muscle cards</button><button type="button" data-region-tab="activity">Predict relationships</button></div><div data-region-content></div>';
  const host=root.querySelector('[data-region-content]');
+ if(lesson.id==='11.4'){
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent='Practice the deep back · §11.3 ↗';
+  button.onclick=()=>document.dispatchEvent(new CustomEvent('openlesson',{detail:{id:'11.3',figure:'11.15',target:'multifidus',recalling:true}}));
+  host.previousElementSibling.append(button);
+ }
  const showRegion=()=>{root.querySelectorAll('[data-region-tab]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.regionTab===state.tab)));if(state.tab==='activity')renderChapter11Practice(host,lesson.id);else renderCards(host,lesson,e,{openFigure,openAtlas,state,save});};
  root.querySelectorAll('[data-region-tab]').forEach(button=>button.onclick=()=>{state.tab=button.dataset.regionTab;save();showRegion();});showRegion();
 }

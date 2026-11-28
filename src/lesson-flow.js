@@ -1,5 +1,6 @@
 import {isLessonId} from './chapters.js';
 import {textbookGallery} from './textbook-figures.js';
+import {lessonComparisonFigure} from './lesson-comparison-figures.js';
 import {validMuscleStudyState} from './muscle-study-state.js';
 export const lessonSteps=['Orient','Understand','Explore','Retrieve','Apply'];
 export const LESSON_WORK_KEY='osteon-lesson-work-v1';
@@ -21,7 +22,9 @@ export function renderLessonStep(lesson,work,links,e){
  if(work.step===2){
   work.figure=Math.min(work.figure,Math.max(0,links.figures.length-1));
   const bridge=lesson.id==='10.4'?'Locate an elbow flexor · §11.5':['11.1','11.5'].includes(lesson.id)?'Try lift, hold and lower · §10.4':'';
-  return `<div class="control-row lesson-explore-tools"><button data-flow-explore="activity" aria-pressed="${work.explore==='activity'}">Interactive lab</button><button data-flow-explore="figure" aria-pressed="${work.explore==='figure'}">OpenStax figures</button>${links.region?'<button id="lesson-atlas">Related 3D anatomy</button>':''}${bridge?`<button type="button" data-muscle-bridge>${bridge}</button>`:''}</div>${work.explore==='activity'?'<div id="lesson-activity" class="activity"></div>':links.figures.length?textbookGallery(links.figures,work.figure,e):'<p>Use the complete section reading or the interactive lab for this topic.</p>'}`;
+  const comparison=links.figures.length?'':lessonComparisonFigure(lesson.id);
+  const figureButton=links.figures.length||comparison?`<button data-flow-explore="figure" aria-pressed="${work.explore==='figure'}">${comparison?'Study diagram':'OpenStax figures'}</button>`:'';
+  return `<div class="control-row lesson-explore-tools"><button data-flow-explore="activity" aria-pressed="${work.explore==='activity'}">Interactive lab</button>${figureButton}${links.region?'<button id="lesson-atlas">Related 3D anatomy</button>':''}${bridge?`<button type="button" data-muscle-bridge>${bridge}</button>`:''}</div>${work.explore==='activity'||!figureButton?'<div id="lesson-activity" class="activity"></div>':comparison||textbookGallery(links.figures,work.figure,e)}`;
  }
  const apply=work.step===4,key=apply?'application':'retrieval',prompt=apply?lesson.application:lesson.recall;
  return `<div class="eyebrow">${apply?'TRANSFER THE IDEA':'CLOSED-BOOK RETRIEVAL'} · PERSONAL WORKSPACE</div><h2>${apply?'Explain it in a new situation.':'Retrieve before you reveal.'}</h2><p class="flow-question">${e(prompt[0])}</p><label for="lesson-reasoning">Your reasoning · saved on this device</label><textarea id="lesson-reasoning" data-flow-draft="${key}" maxlength="3000" rows="3" placeholder="Try your explanation before revealing the model…">${e(work[key])}</textarea>${/^(10|11)\./.test(lesson.id)?'<div class="control-row lesson-reflection-actions"><button type="button" data-draft-tutor>Ask the tutor about my reasoning</button></div>':''}<details class="flow-model-answer"><summary>Compare with a model explanation</summary><p>${e(prompt[1])}</p><p class="tiny">Check your named structures, their relationships, and the reason one step follows another. This reflection is not an independently graded answer.</p></details><p class="tiny">A worked example becomes a useful test when you close it and reconstruct the explanation later.</p>${source}`;

@@ -1,5 +1,6 @@
 import {foundationCases} from './foundations-cases.js';
 import {foundationExperiments} from './foundations-experiments.js';
+import {mountSystemPractical} from './foundations-system-practical.js';
 
 function renderCases(root,items,e){
  let index=0;
@@ -24,7 +25,7 @@ function renderCases(root,items,e){
 export function mountFoundationChallenges(root,section,e,renderStudy){
  const cases=foundationCases[section],experiment=foundationExperiments[section];
  if(!cases&&!experiment)return false;
- const modes=[['study','Study views',renderStudy],...(experiment?[['experiment',experiment.label,experiment.mount]]:[]),...(cases?[['cases','Apply it',panel=>renderCases(panel,cases,e)]]:[])];
+ const modes=[['study','Study views',renderStudy],...(experiment?[['experiment',experiment.label,experiment.mount]]:[]),...(section==='1.2'?[['systems','11-system practical',panel=>mountSystemPractical(panel,e)]]:[]),...(cases?[['cases','Apply it',panel=>renderCases(panel,cases,e)]]:[])];
  root.innerHTML=`<div class="foundation-challenge-toolbar"><nav class="control-row foundation-challenge-tabs" aria-label="Ways to explore this lesson">${modes.map(([key,name])=>`<button type="button" data-foundation-challenge="${key}" aria-pressed="false">${name}</button>`).join('')}</nav><div class="foundation-study-subnav" hidden></div></div><div class="foundation-challenge-panel"></div>`;
  const container=root.lastElementChild;
  const studySubnav=root.querySelector('.foundation-study-subnav');

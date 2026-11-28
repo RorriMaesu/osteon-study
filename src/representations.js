@@ -1,6 +1,7 @@
 import {terms,allTerms} from './data.js';
 import landmarks from './landmarks.json' with {type:'json'};
 import featurePlates from './feature-plates.json' with {type:'json'};
+import {orbitalBonePlates} from './orbital-bones.js';
 import featureRepresentations from './landmark-representations.json' with {type:'json'};
 import accuracyPolicy from './accuracy-policy.json' with {type:'json'};
 import anatomyCorrections from './anatomy-corrections.json' with {type:'json'};
@@ -51,7 +52,7 @@ export const plates={
  'disc':{size:[1000,471],crop:[655,0,345,400],reference:'7.3',figure:'7.24',title:'Intervertebral disc, superior view',points:[['Annulus fibrosus',755,258],['Nucleus pulposus',824,295],['Vertebral canal',824,148],['Spinous process',825,60]]},
  'knee':{size:[1500,1150],crop:[225,600,280,500],reference:'9.6',figure:'9.19',title:'Anterior knee',points:[['Patellar ligament',375,969],['Patella',375,838],['Medial collateral ligament',453,892],['Lateral collateral ligament',251,913],['Tibiae',398,1028],['Fibulae',282,1045]]}
 };
-Object.assign(plates,featurePlates);
+Object.assign(plates,featurePlates,orbitalBonePlates);
 const preferred={
  'Superior articular facet of atlas':'atlas','Dens':'axis','Transverse foramen':'cervical-typical','Vertebral body':'vertebra','Spinous process':'vertebra','Transverse process':'vertebra','Superior articular facets':'thoracic','Inferior articular facets':'thoracic','Costal facets':'thoracic','Lamina':'vertebra','Pedicles':'vertebra','Vertebral canal':'vertebra','Intervertebral foramen':'vertebra-lateral','Mastoid process':'temporal','Styloid process of temporal bone':'temporal','Foramen magnum':'skull-base','Occipital condyles':'skull-base','Optic canal':'sphenoid','Sella turcica':'sphenoid','Alveolar arch':'maxilla','Mandibular symphysis':'skull-front',
  'Cervical curvature':'curves','Thoracic curvature':'curves','Lumbar curvature':'curves','Annulus fibrosus':'disc','Jugular notch':'sternum',
