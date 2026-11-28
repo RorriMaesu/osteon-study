@@ -7,6 +7,8 @@ import {openStructureIndex,structureIndex} from './ap2-model-index.js';
 import {makeCourseSearch} from './ap2-term-search.js';
 import {openScoredPractical} from './ap2-scored-practical.js';
 import {evidenceStations} from './ap2-evidence-labs.js';
+import {circulationPracticals} from './ap2-circulation-practicals.js';
+import {neuralReviewStations} from './ap2-neural-review.js';
 import {lessons as fallLessons} from './learning-data.js';
 import {chapters,sections,sectionById,units} from './ap2-library.js';
 import figures from './ap2-figures.json' with {type:'json'};
@@ -70,6 +72,11 @@ export function initAP2({root,escape:e,toast,dialog}) {
       ['Heart and circulation',[['19.1','Heart dissection','Inspect the chambers and coronary vessels.','core'],['19.1','Mitral valve supports','Follow the chordae from the papillary muscles to the leaflets.','supports'],['19.3','Four valves through one beat','Play a beat, then compare valve motion with the pressure traces.','motion'],['20.1','Veins and the calf pump','Track venous return during contraction and release.','core'],['20.5','Vascular routes','Trace blood through the trunk and limbs.','core'],['20.6','Fetal circulation','Compare placental and postnatal routes.','core']]]
     ];
     const indexedActivities=structureIndex().filter(row=>row.route.includes('/activity/'));
+    for(const [id,s] of Object.entries({...neuralReviewStations,...circulationPracticals})){
+      const chapter=Number(id.split('.')[0]);
+      const group=chapter<15?1:chapter<17?2:chapter<19?3:4;
+      stations[group][1].push([id,s.title,'',s.key]);
+    }
     const featured=new Set(stations.flatMap(([,items])=>items.map(([id,,,key])=>id+'/'+key)));
     const additions={'12.4/signal':1,'13.1/vesicle-map':1,'14.1/two-point':1,'15.4/drug-actions':2,'16.3/choose-evidence':2,'17.4/regulation':3,'17.5/parathyroid-histology':3,'19.3/heart-sounds':4,'19.4/afterload':4,'20.4/exercise-flow':4};
     for(const row of indexedActivities){
@@ -142,7 +149,9 @@ export function initAP2({root,escape:e,toast,dialog}) {
     root.querySelector('[data-course-tutor]').onclick=()=>document.querySelector('#tutor-launch')?.click();
     if(tab==='read') {
       const atlas=atlasLinks[s.id];
-      body.innerHTML=`<div class="ap2-lesson-text"><div>${s.paragraphs.map(p=>'<p>'+e(p)+'</p>').join('')}</div><aside><h2>Learning goals</h2><ul>${s.objectives.map(o=>'<li>'+e(o)+'</li>').join('')}</ul>${atlas?`<a class="course-link" href="?nerve=${encodeURIComponent(atlas[0])}#atlas">Locate ${e(atlas[1])} in 3D</a>`:''}</aside></div>`;
+      const practical=neuralReviewStations[s.id]||circulationPracticals[s.id];
+      const stationLink=practical?link('ap2-lesson-'+s.id+'/activity/'+practical.key,practical.title):'';
+      body.innerHTML=`<div class="ap2-lesson-text"><div>${s.paragraphs.map(p=>'<p>'+e(p)+'</p>').join('')}</div><aside><h2>Learning goals</h2><ul>${s.objectives.map(o=>'<li>'+e(o)+'</li>').join('')}</ul>${stationLink}${atlas?`<a class="course-link" href="?nerve=${encodeURIComponent(atlas[0])}#atlas">Locate ${e(atlas[1])} in 3D</a>`:''}</aside></div>`;
     } else if(tab==='figures') {
       const entries=art.length?art.map(f=>({...f,id:f.figure,src:'assets/ap2-figures/'+f.figure+'.webp'})):
         [{...plate,src:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(plate.svg)}];

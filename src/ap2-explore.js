@@ -6,6 +6,9 @@ import {mountGuidedPredictions} from './ap2-guided-predictions.js';
 import {mountTissueModel,tissueMarkup} from './ap2-tissue-models.js';
 import {mountExerciseFlow} from './ap2-exercise-flow.js';
 import {mountVesselModels,vesselModelMarkup} from './ap2-vessel-walls.js';
+import {circulationPracticals} from './ap2-circulation-practicals.js';
+import {mountCirculationPractical} from './ap2-circulation-view.js';
+import {neuralReviewStations,mountNeuralReview} from './ap2-neural-review.js';
 
 const inspect='Inspect a specimen',trace='Trace a pathway',test='Test a prediction',interpret='Interpret evidence';
 const panelKinds=[
@@ -105,6 +108,9 @@ export function openWinterExplore(body,section,requested,{store,escape,atlas}){
   for(const [key,title] of regionalLessons[id]||[])add(key,title,inspect,'regional');
   if(id==='15.2')add('enteric-wall','Trace a reflex in the intestinal wall',trace,'enteric');
   for(const s of evidenceStations.filter(s=>s.section===id))add(s.id,s.title,interpret,'evidence');
+  const comparison=circulationPracticals[id],neural=neuralReviewStations[id];
+  if(comparison)add(comparison.key,comparison.title,comparison.group,'circulation-practical');
+  if(neural)add(neural.key,neural.title,neural.group,'neural-review');
   add('guided',section.activity.title,'Explain step by step','guided');
   const stream=id==='20.6'&&/^fetal-flow-(atrial|ductal|placentaReturn|placental|lung)$/.exec(requested||'');
   const current=choices.find(c=>c.key===(stream?'fetal-flow':requested))||choices[0],key=current.key;
@@ -121,7 +127,9 @@ export function openWinterExplore(body,section,requested,{store,escape,atlas}){
     if(atlas){
       const a=document.createElement('a');a.className='course-link';a.href='?nerve='+encodeURIComponent(atlas[0])+'#atlas';a.textContent='Find '+atlas[1]+' in the whole-body Atlas';host.append(a);
     }
-  }else if(current.kind==='regional')addOrgansToLesson(host,id,key);
+  }else if(current.kind==='circulation-practical')mountCirculationPractical(host,id);
+  else if(current.kind==='neural-review')mountNeuralReview(host,id);
+  else if(current.kind==='regional')addOrgansToLesson(host,id,key);
   else if(current.kind==='enteric')addEntericLesson(host,key);
   else if(current.kind==='evidence')addEvidenceLesson(host,id,key);
   else if(current.kind==='exercise-flow')mountExerciseFlow(host);

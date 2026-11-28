@@ -28,6 +28,7 @@ chapterSection('12.4',[
   ['paired-recordings axon-speed','An impulse passes electrodes 60 mm apart with a 4 ms delay. What is its conduction speed?','15 m/s','1.5 m/s','240 m/s']
 ]);
 chapterSection('12.5',[
+  ["glycine-shunt", "One cell receives glycine at a chloride reversal potential equal to resting voltage. Which observation would show shunting?", "A simultaneous excitatory input evokes a smaller EPSP", "Glycine always produces a large depolarization", "Every chloride channel becomes a voltage-gated sodium channel"],
   ['two-inputs','Two different axon terminals each evoke a small potential in the same neuron. Their simultaneous activity reaches threshold. Which mechanism accounts for this?','Spatial summation','Temporal summation at one terminal','Axonal saltatory conduction'],
   ['dispersed-events summation','One bouton fires twice, but the second input arrives only after the first potential fully decays. Why is summation reduced?','The two postsynaptic potentials do not overlap in time','A second axon must always be present','The first potential becomes an action potential in the cleft'],
   ['synapse-calcium','A bouton depolarizes normally but its voltage-gated calcium channels cannot open. Which event immediately loses its trigger?','Fusion of transmitter vesicles','The postsynaptic cell making all its receptors','Myelin formation around the presynaptic axon'],
@@ -41,6 +42,7 @@ chapterSection('13.1',[
   ['crest-lineage','A developmental label marks migrating neural crest cells. Which peripheral structure can later carry the label?','Sensory ganglion','Ventricular ependyma of the spinal cord','Primary motor cortex']
 ]);
 chapterSection('13.2',[
+  ["subthalamic-relay", "In a simplified indirect circuit the subthalamic-to-GPi excitation is reduced. What happens to tonic inhibition reaching thalamus, all else equal?", "It weakens as GPi firing falls", "It strengthens as GPi firing rises", "It changes into direct excitation"],
   ['dorsal-horn-input','A tracing marks the first spinal neurons receiving pain input from skin. In what part of the gray matter should their somas be concentrated?','Dorsal horn','Ventral motor horn','Anterior white commissure'],
   ['anterior-strip','A point lies just behind the central sulcus. Which function distinguishes it from the strip immediately in front?','Somatic sensory processing','Primary voluntary motor output','Generating CSF'],
   ['spinal-position','A cross-section shows two gray horns. Which comparison identifies the spinal motor output side?','Ventral horn contains somatic motor neuron cell bodies','Dorsal horn gives rise to all ventral root fibers','Ventral horn contains only incoming sensory terminals'],
@@ -72,6 +74,7 @@ chapterSection('14.2',[
   ['vibration-crossing crossing-site','Vibration signals enter the cord from the right great toe. On which side are they in the thoracic dorsal column and then the medial lemniscus?','Right column then left lemniscus','Left column then right lemniscus','Left in both']
 ]);
 chapterSection('14.3',[
+  ["reticular-posture", "A midbrain superior colliculus projection helps turn the head toward a sound. Which tract contrasts with the reticulospinal contribution to postural preparation?", "Tectospinal", "Lateral corticospinal", "Dorsal spinocerebellar"],
   ['reflex-partner','During a knee jerk, contraction of the quadriceps is accompanied by a fall in hamstring activity. Which connection helps produce that fall?','An inhibitory spinal interneuron onto antagonist motor neurons','Inhibition of all spindle afferents','Direct excitatory input to hamstring motor neurons'],
   ['below-decussation','Corticospinal fibers have already crossed in the medulla. Which side of voluntary movement is most directly affected by an interruption of the right lateral tract in the cord?','Right below the interruption','Left below the interruption','Both eyes only'],
   ['withdrawal-crossed','The left foot withdraws from a painful stimulus while the right leg supports weight. Which paired action helps?','Left flexion and right extension','Bilateral flexion alone','Left extension and right flexion'],
@@ -79,6 +82,7 @@ chapterSection('14.3',[
   ['reflex-latency','A stimulus occurs at 4 ms and its muscle response begins at 32 ms. What interval should be reported?','28 ms','36 ms','8 ms']
 ]);
 chapterSection('15.1',[
+  ["celiac-relay", "A sympathetic axon enters a chain ganglion en route to the celiac ganglion and stomach. At which site does the preganglionic fiber first release transmitter in this pathway?", "The prevertebral celiac ganglion", "The first chain ganglion it enters", "A dorsal root ganglion"],
   ['origin-of-outflow','Preganglionic fibers arise in sacral spinal segments and reach ganglia close to the bladder. Which autonomic division supplies this outflow?','Parasympathetic','Sympathetic','Somatic sensory'],
   ['sweat-relay','A sweat gland responds during sympathetic activation. Which pairing identifies its usual postganglionic signal?','Acetylcholine at muscarinic receptors','Norepinephrine at nicotinic receptors','Acetylcholine at skeletal end plates'],
   ['medulla-release adrenal-branch','An output travels to distant targets in blood after preganglionic stimulation. Which tissue is acting like a modified sympathetic ganglion?','Adrenal medulla','Adrenal cortex','Posterior pituitary'],
@@ -127,6 +131,7 @@ chapterSection('16.4',[
   ['paired-modalities sensory-map sensory-comparison','Right toe position and vibration are impaired below a thoracic level, while pinprick is spared. Which tract would explain this pattern?','Right dorsal column','Left dorsal column','Right ventral root alone']
 ]);
 chapterSection('16.5',[
+  ["ataxia-timeline", "Two people have similar bilateral cerebellar signs. Which observation increases the plausibility of an exposure-related cause in one of them?", "Symptoms closely followed a documented dose increase", "Both could understand the task", "Both had adequate grip strength"],
   ['target-error reaching-endpoints','Strength is preserved, but a moving finger repeatedly overshoots the target. What feature is being observed?','Dysmetria','Anosmia','Areflexia'],
   ['eyes-closed','Stance becomes unstable mainly when vision is removed and toe-position reports are inaccurate. Which function had vision helped compensate for?','Proprioceptive input','Visual acuity alone','Language retrieval'],
   ['alternating-motion alternating-movement','The participant can generate force, but cannot rapidly alternate palm up and palm down evenly. Which property is being tested?','Coordination of alternating movements','Light touch threshold','Hearing acuity']
@@ -182,6 +187,7 @@ chapterSection('17.9',[
   ['tissue-uptake','A tissue receives 3 dL of plasma per minute. Incoming glucose is 94 mg/dL and outgoing glucose is 88 mg/dL. What is net uptake?','18 mg/min','2 mg/min','282 mg/min']
 ]);
 chapterSection('17.10',[
+  ["iron-gate","Which messenger from the kidney supports erythroid precursor survival when oxygen availability falls?","Erythropoietin","Hepcidin","Thymosins"],
   ['renal-signal','Low oxygen delivery stimulates a kidney signal. Which response would help increase oxygen-carrying capacity over time?','Erythropoietin stimulates red-cell production in marrow','ANP stimulates platelet release','Renin directly becomes hemoglobin'],
   ['atria','Atrial stretch increases secretion of ANP. Which renal response helps reduce volume?','Greater sodium and water excretion','Complete suppression of sodium excretion','More water retention through ADH release'],
   ['thymic-signal','An immature lymphocyte enters the thymus. Which maturation process is associated with this organ?','T-cell maturation','Erythrocyte enucleation','Megakaryocyte fragmentation'],
@@ -220,6 +226,7 @@ chapterSection('18.4',[
   ['smear-lymphocyte','In a teaching field a small cell has a large round nucleus and only a narrow rim of cytoplasm. What fits best?','Small lymphocyte','Monocyte','Eosinophil']
 ]);
 chapterSection('18.5',[
+  ["intrinsic-tenase","Which active factor participates with Va after the two textbook coagulation routes converge?","Xa","VIIa","VIIIa"],
   ['hemostasis-sequence','Immediately after a small vessel injury, what is the usual teaching sequence for controlling blood loss?','Vascular spasm, platelet plug, fibrin stabilization','Fibrinolysis, platelet plug, vascular spasm','Platelet destruction, fibrin digestion, vascular spasm'],
   ['stable-mesh','Platelets seal a small breach briefly, but formation of a fibrin mesh is blocked. Which later stabilization normally depends on thrombin?','Conversion of fibrinogen to fibrin','Contraction of vascular smooth muscle','Formation of platelets by marrow'],
   ['clot-removal','During repair the fibrin scaffold is broken into fragments. Which enzyme performs this degradation?','Plasmin','Thrombin','Factor X'],
@@ -238,6 +245,7 @@ chapterSection('19.1',[
   ['pump-wall','The left and right ventricles eject comparable volumes per beat. Why is the left ventricular wall thicker?','It generates the greater systemic pressure','It normally pumps twice the volume','It empties into the pulmonary trunk']
 ]);
 chapterSection('19.2',[
+  ["av-dissociation","One teaching strip shows a fixed 0.26-second PR interval and a QRS after every P. Which pattern fits?","First-degree AV delay","Complete AV block","Second-degree block with dropped QRS complexes"],
   ['unpaired-wave','An ECG shows a P wave followed by no QRS complex before the next P wave. What event occurred without its usual successor?','Atrial depolarization without subsequent ventricular depolarization','Ventricular depolarization without repolarization','Ventricular repolarization before atrial depolarization'],
   ['delay','An ECG shows normal atrial depolarization followed by an unusually long wait before ventricular depolarization. Which interval includes the AV conduction delay?','PR interval','QT interval only','ST segment'],
   ['path','Excitation has passed through the AV bundle and reached its right and left branches. Which network distributes it through ventricular muscle?','Purkinje fibers','SA node','Chordae tendineae'],
@@ -258,12 +266,14 @@ chapterSection('19.4',[
   ['filling-preload venous-return','Venous return increases while afterload and contractility are held constant. Which first-beat sequence fits Frank–Starling behavior?','Greater filling, greater stretch, greater stroke volume','Less filling, greater stretch, less stroke volume','Greater filling, less stretch, unchanged stroke volume']
 ]);
 chapterSection('19.5',[
+  ["tube-derivative","Which embryonic outflow region gives rise to the proximal ascending aorta and pulmonary trunk?","Truncus arteriosus","Primitive atrium","Sinus venosus"],
   ['loop','Which developmental sequence builds the gross heart layout?','Tube fusion then looping then partitioning','Partitioning then fusion then looping','Looping only after all septa are complete'],
   ['septum','A gap remains in the interventricular septum. Which two spaces are abnormally connected?','Left and right ventricles','Left and right atria','Aorta and pulmonary trunk beyond their valves'],
   ['outflow-partition','The embryonic outflow tract must separate into two large channels. Which adult vessels result?','Aorta and pulmonary trunk','Superior and inferior venae cavae','Right and left pulmonary veins'],
   ['primitive-ventricle','A label is confined to embryonic primitive ventricle tissue. Which adult chamber has a major contribution from it?','Left ventricle','Right atrium','Superior vena cava']
 ]);
 chapterSection('20.1',[
+  ["bed-route","When precapillary sphincters relax, what happens to the local surface area receiving flowing blood for exchange?","It increases as more true capillaries are perfused","It decreases as every capillary is bypassed","It becomes independent of local flow"],
   ['microvessel thin-interface','A vessel wall in skeletal muscle consists of a single layer of endothelial cells plus basal lamina, closely apposed to muscle fibers. Which function does this support?','Short diffusion distances for exchange','Generating most of the systemic pressure','Withstanding aortic pulse pressure by elastic recoil'],
   ['elastic','Which property of large arteries helps maintain forward flow between ventricular ejections?','Elastic recoil of the stretched wall','Skeletal muscle squeezing each aortic segment','AV valves in the aortic wall'],
   ['capillary-types','An organ needs exchange of very large molecules across a discontinuous capillary wall. Which bed fits?','Sinusoidal capillaries','Elastic artery','Continuous capillaries of the brain'],
@@ -282,6 +292,7 @@ chapterSection('20.3',[
   ['vesicle-transport','An endothelial cell takes up a protein into a vesicle and releases it at the opposite surface. What is this route?','Transcytosis','Diffusion through the lipid bilayer','Simple filtration through an open gap']
 ]);
 chapterSection('20.4',[
+  ["perfusion-mechanism","Arteriolar tone falls throughout the body while circulating volume initially remains stable. Which shock mechanism fits?","Vascular or distributive","Obstructive","Hypovolemic"],
   ['standing upright-response','After sudden standing arterial baroreceptor stretch briefly falls. Which response helps restore pressure?','Higher sympathetic drive to heart and arterioles','A drop in heart rate through stronger vagal firing','Less sympathetic vasomotor tone'],
   ['local-flow','A working muscle accumulates vasodilator metabolites despite little change in upstream pressure. Which local effect increases delivery?','Arteriolar relaxation reduces resistance','Arteriolar contraction reduces resistance','Venous collapse drives all inflow'],
   ['fluid-hormone','Higher ADH after fluid loss promotes which collecting-duct response?','Greater water permeability','Less water permeability','Direct secretion of erythropoietin']

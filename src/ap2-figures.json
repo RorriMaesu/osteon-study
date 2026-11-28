@@ -73,6 +73,14 @@
   },
   {
     "section": "13.2",
+    "figure": "13.10",
+    "title": "Direct and indirect basal nuclei pathways",
+    "alt": "Arrows connect cortex and striatum to pallidal and subthalamic relays. Both pathways reach the inhibitory output nuclei and then the thalamus. Trace the excitatory and inhibitory connections separately.",
+    "width": 500,
+    "height": 496
+  },
+  {
+    "section": "13.2",
     "figure": "13.14",
     "title": "Spinal cord cross-section",
     "alt": "A thoracic cord diagram and matching micrograph show central, butterfly-shaped gray matter surrounding the canal. Posterior, lateral, and anterior white columns lie outside the gray horns.",
@@ -161,6 +169,14 @@
     "alt": "Preganglionic fibers leave thoracic and upper lumbar cord for paired sympathetic chains or abdominal ganglia. Postganglionic fibers fan out to targets including the eye, heart, gut, and bladder.",
     "width": 924,
     "height": 1361
+  },
+  {
+    "section": "15.1",
+    "figure": "15.3",
+    "title": "Three sympathetic routes from the spinal cord",
+    "alt": "Three panels compare a synapse at the level of entry, a synapse after travel along the sympathetic trunk, and travel through the trunk to a collateral ganglion.",
+    "width": 1257,
+    "height": 1500
   },
   {
     "section": "15.1",
@@ -373,6 +389,14 @@
     "height": 880
   },
   {
+    "section": "19.2",
+    "figure": "19.25",
+    "title": "Compare ECG abnormalities",
+    "alt": "Five ECG strips show partial AV block, atrial fibrillation, ventricular tachycardia, ventricular fibrillation, and complete AV block. Compare the relationship between atrial and ventricular signals in panels A and E.",
+    "width": 1463,
+    "height": 1500
+  },
+  {
     "section": "19.3",
     "figure": "19.28",
     "title": "Cardiac cycle and ECG timing",
@@ -404,6 +428,14 @@
     "width": 999,
     "height": 1361,
     "credit": "(Micrograph provided by the Regents of the University of Michigan Medical School © 2012)"
+  },
+  {
+    "section": "20.1",
+    "figure": "20.6",
+    "title": "Routes through a capillary bed",
+    "alt": "True capillaries branch from the metarteriole at precapillary sphincters. A thoroughfare channel leads into the venule. A separate arteriovenous anastomosis runs directly between the feeding arteriole and the venule.",
+    "width": 1500,
+    "height": 887
   },
   {
     "section": "20.2",

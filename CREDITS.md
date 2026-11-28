@@ -1,5 +1,9 @@
 # Credits and licensing
 
+## A&P II pathway and ECG practicals
+
+Figures 13.10, 15.3, 19.25, and 20.6 are from *Anatomy and Physiology 2e*, J. Gordon Betts and contributing authors, © Rice University. Osteon converted the supplied illustrations to WebP. The lesson practicals use original schematics and teaching ECGs alongside the textbook figures. Access for free at [OpenStax](https://openstax.org/books/anatomy-and-physiology-2e/pages/1-introduction). [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
 ## Animated organ atlas
 
 The shared organ atlas uses registered Z-Anatomy and BodyParts3D anatomy as well as regional Human Reference Atlas preparations. It includes original teaching reconstructions for microscopic processes and surfaces that the source specimens do not show. Movement and flow timing are educational interpretations. Each close-up links to its specimen credits and physiology reference. [Organ atlas models, preparation and licenses](assets/organ-atlas/SOURCES.md)
