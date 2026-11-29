@@ -187,7 +187,7 @@ chapterSection('17.9',[
   ['tissue-uptake','A tissue receives 3 dL of plasma per minute. Incoming glucose is 94 mg/dL and outgoing glucose is 88 mg/dL. What is net uptake?','18 mg/min','2 mg/min','282 mg/min']
 ]);
 chapterSection('17.10',[
-  ["iron-gate","Which messenger from the kidney supports erythroid precursor survival when oxygen availability falls?","Erythropoietin","Hepcidin","Thymosins"],
+  ["iron-gate","Two intestinal cells take up the same amount of iron. One is exposed to more hepcidin. What happens to that cell’s iron export into plasma?","It falls because less ferroportin remains on the cell surface","It rises because hepcidin opens more ferroportin channels","It stays the same because uptake alone determines export"],
   ['renal-signal','Low oxygen delivery stimulates a kidney signal. Which response would help increase oxygen-carrying capacity over time?','Erythropoietin stimulates red-cell production in marrow','ANP stimulates platelet release','Renin directly becomes hemoglobin'],
   ['atria','Atrial stretch increases secretion of ANP. Which renal response helps reduce volume?','Greater sodium and water excretion','Complete suppression of sodium excretion','More water retention through ADH release'],
   ['thymic-signal','An immature lymphocyte enters the thymus. Which maturation process is associated with this organ?','T-cell maturation','Erythrocyte enucleation','Megakaryocyte fragmentation'],
@@ -226,7 +226,7 @@ chapterSection('18.4',[
   ['smear-lymphocyte','In a teaching field a small cell has a large round nucleus and only a narrow rim of cytoplasm. What fits best?','Small lymphocyte','Monocyte','Eosinophil']
 ]);
 chapterSection('18.5',[
-  ["intrinsic-tenase","Which active factor participates with Va after the two textbook coagulation routes converge?","Xa","VIIa","VIIIa"],
+  ["intrinsic-tenase","Two samples contain IXa, factor X, calcium and a phospholipid surface. Adding VIIIa to only one sample produces which immediate difference?","IXa activates factor X more efficiently in the sample with VIIIa","VIIIa replaces IXa as the enzyme that activates prothrombin","VIIIa directly turns fibrinogen into fibrin in that sample"],
   ['hemostasis-sequence','Immediately after a small vessel injury, what is the usual teaching sequence for controlling blood loss?','Vascular spasm, platelet plug, fibrin stabilization','Fibrinolysis, platelet plug, vascular spasm','Platelet destruction, fibrin digestion, vascular spasm'],
   ['stable-mesh','Platelets seal a small breach briefly, but formation of a fibrin mesh is blocked. Which later stabilization normally depends on thrombin?','Conversion of fibrinogen to fibrin','Contraction of vascular smooth muscle','Formation of platelets by marrow'],
   ['clot-removal','During repair the fibrin scaffold is broken into fragments. Which enzyme performs this degradation?','Plasmin','Thrombin','Factor X'],
@@ -245,7 +245,7 @@ chapterSection('19.1',[
   ['pump-wall','The left and right ventricles eject comparable volumes per beat. Why is the left ventricular wall thicker?','It generates the greater systemic pressure','It normally pumps twice the volume','It empties into the pulmonary trunk']
 ]);
 chapterSection('19.2',[
-  ["av-dissociation","One teaching strip shows a fixed 0.26-second PR interval and a QRS after every P. Which pattern fits?","First-degree AV delay","Complete AV block","Second-degree block with dropped QRS complexes"],
+  ["av-dissociation","Two regular rhythms appear on an ECG. The atrial rate is faster, and P waves fall before, within and after QRS complexes with no fixed relationship. Which finding supports complete AV block?","The ventricles follow an escape rhythm independent of the atrial rhythm","Every P conducts with the same long PR interval","Occasional P waves fail to conduct but all other P–QRS pairs keep the same delay"],
   ['unpaired-wave','An ECG shows a P wave followed by no QRS complex before the next P wave. What event occurred without its usual successor?','Atrial depolarization without subsequent ventricular depolarization','Ventricular depolarization without repolarization','Ventricular repolarization before atrial depolarization'],
   ['delay','An ECG shows normal atrial depolarization followed by an unusually long wait before ventricular depolarization. Which interval includes the AV conduction delay?','PR interval','QT interval only','ST segment'],
   ['path','Excitation has passed through the AV bundle and reached its right and left branches. Which network distributes it through ventricular muscle?','Purkinje fibers','SA node','Chordae tendineae'],
