@@ -26,11 +26,23 @@ export const intestinalTissue = {
   title:'Identify intestinal mucosa in section',section:'23.5',
   intro:'Examine the tissue field. Find the free surface and decide whether the repeated structures project into the lumen or extend inward as glands. Each image is a cropped detail.',
   controls:[select('field','Microscope field',['Field A','Field B'])],
-  run({field:index}){
+  nextTrial:({field})=>({field:1-Number(field)}),
+  run({field:index},responses=[]){
     const f=intestinalFields[Number(index)];
+    if(responses.length){
+      const villi=Number(index)===0;
+      const markers=villi?[[891,709],[813,692],[551,713]]:[[427,748],[721,590],[291,847]];
+      const regions=villi?['Open space on the right','Core of a projection extending into the open space','A gland near the base of the projections']:['A long gland extending into the mucosa','Open space above the surface','Tissue below the deep ends of the glands'];
+      const names=regions.map((_,i)=>'Region '+String.fromCharCode(65+i));
+      const answer=names[villi?1:0];
+      return {media:{...f.media,markers},observation:table('Marked regions',['Marker','Appearance'],regions.map((r,i)=>[names[i],r])),
+        question:villi?'Mark the core of a villus projecting into the lumen.':'Mark a colonic crypt extending inward from the mucosal surface.',
+        choices:[answer,...names.filter(n=>n!==answer)],why:answer+' shows the diagnostic structure. '+f.why,
+        frames:[['Supporting evidence',f.why],['Tissue and function',f.role]]};
+    }
     return {media:f.media, observation:table('Field description',['Visible landmark'],[[f.media.description]]),
       question:'Which segment best explains this field?',choices:[f.answer,...['Small intestine','Large intestine','Esophagus'].filter(s=>s!==f.answer)],
-      why:f.why,frames:[['At the lumen',f.media.description],['Tissue and function',f.role]]};
+      nextDecision:'Mark the supporting evidence',why:f.why,frames:[['At the lumen',f.media.description],['Tissue and function',f.role]]};
   },
 };
 

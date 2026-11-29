@@ -5,7 +5,7 @@ const actionButton=(key,text)=>`<button type="button" data-choice="${key}">${tex
 
 // Students can identify targets with a pointer or the keyboard. Feedback stays
 // alongside the same view while they compare alternatives.
-function guidedSequence(root,rounds,renderRound){
+function guidedSequence(root,rounds,renderRound,followup=''){
   let index=0,firstTry=0,missed=false,solved=false;
   function draw(focus=false){
     const round=rounds[index];
@@ -24,7 +24,7 @@ function guidedSequence(root,rounds,renderRound){
     };
     next.onclick=()=>{
       if(++index<rounds.length){draw(true);return;}
-      root.innerHTML=`<h3 tabindex="-1">Practice complete</h3><p>${firstTry} of ${rounds.length} correct on your first try.</p><button type="button" data-repeat>Practice again</button>`;
+      root.innerHTML=`<h3 tabindex="-1">Practice complete</h3><p>${firstTry} of ${rounds.length} correct on your first try.</p><button type="button" data-repeat>Practice again</button>${followup}`;
       root.querySelector('h3').focus({preventScroll:true});
       root.querySelector('[data-repeat]').onclick=()=>{index=0;firstTry=0;draw(true);};
     };
@@ -59,7 +59,7 @@ function renderKnee(root){
   guidedSequence(root,kneeRounds,round=>{
     const marks=round.marks.map(([x,y,tx,ty],i)=>`<g><path d="M${x} ${y}L${tx} ${ty}" stroke="#142d32" stroke-width="1.4"/><circle cx="${x}" cy="${y}" r="1.8" fill="#f2b567" stroke="#122a2c"/><circle cx="${tx}" cy="${ty}" r="8" fill="#173238" stroke="#f4ca90"/><text x="${tx}" y="${ty+3.4}" text-anchor="middle" fill="white" font-size="10">${'ABC'[i]}</text></g>`).join('');
     return `<h3 tabindex="-1">${round.prompt}</h3><div class="section-diagram-layout"><figure class="section-diagram-media section-diagram-source"><svg viewBox="225 78 238 222" role="img" aria-label="Sagittal section of the right knee with three lettered pointers. Anterior is to the right."><image href="assets/figures/knee.jpg" width="1500" height="1150"/>${marks}</svg><figcaption>Right knee, sagittal section · anterior to the right. OpenStax A&amp;P 2e Fig. 9.19a · Rice University · CC BY-NC-SA 4.0 · cropped and marked.</figcaption></figure><div class="control-row">${['A','B','C'].map(o=>actionButton(o,'Surface '+o)).join('')}</div></div>`;
-  });
+  },' <a href="#evidence-8.4">Try these surfaces from another view →</a>');
 }
 
 const facetRegions=[

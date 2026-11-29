@@ -42,6 +42,19 @@ function connector(nodes,from,to) {
   return 'M'+(x+dx*boundary)+' '+(y+dy*boundary)+' L'+(tx-dx*boundary)+' '+(ty-dy*boundary);
 }
 export function showNeuralMap(container,id,caseIndex,completed,onPick) {
+  if(id==='16.4'){
+    container.hidden=false;
+    const rows=[
+      ['Absent','Present','Absent'],
+      ['Present','Absent','Absent'],
+      ['Present','Motor neuron fires, muscle receives no signal','Absent']
+    ][caseIndex];
+    container.innerHTML='<p><strong>Tap route</strong> · spindle → sensory axon → spinal motor neuron → motor axon → muscle</p>'+
+      '<p><strong>Voluntary route</strong> · descending command → spinal motor neuron → motor axon → muscle</p>'+
+      (completed?'<details open><summary>Recorded observations</summary><div class="ap2-table-wrap"><table><thead><tr><th scope="col">Recording</th><th scope="col">Result</th></tr></thead><tbody>'+
+        ['Tap signal arriving in cord',caseIndex===2?'Motor response after tap':'Muscle contraction after voluntary command','Reflex movement after tap'].map((label,i)=>'<tr><th scope="row">'+label+'</th><td>'+rows[i]+'</td></tr>').join('')+'</tbody></table></div></details>':'');
+    return;
+  }
   const map=models[id];
   if(!map){container.hidden=true;return;}
   const {path,pick}=map.cases[caseIndex];

@@ -1,6 +1,7 @@
 import {renderLab,bindLab} from './cell-labs.js';
 import {lab,labOptions} from './tissue-labs.js';
 import {figures} from './legacy-tissue-figures.js';
+import {mountFoundationMicroscope} from './foundation-microscope.js';
 import data from './foundations-celltissue-visuals.json' with {type:'json'};
 
 const path='assets/foundations/';
@@ -44,7 +45,7 @@ export function renderCellTissueActivity(root,section){
  const specimens=data.specimens.filter(s=>s.module===tissue);
  const written=data.written[section]||[];
  const views={lab:'Activity',...(diagrams.length?{schematic:'Cell diagrams'}:{}),...(refs.length?{figures:'Textbook figures'}:{}),...(specimens.length?{specimens:'Microscope'}:{}),...(section==='3.4'?{video:'Watch animation'}:{}),...(written.length?{written:'Written practice'}:{})};
- let view='lab',diagram=diagrams[0]?.[0],point=0,ref=0,specimen=0,reveal=false;
+ let view='lab',diagram=diagrams[0]?.[0],point=0,ref=0;
  const state=tissue?{mode:labOptions[tissue][0][0],step:0,labels:true,detail:false}:{};
  let cellActivity;
  function drawBody(){
@@ -77,10 +78,7 @@ export function renderCellTissueActivity(root,section){
    on('#studio-figure',ev=>{ref=+ev.target.value;draw();});
   }
   if(view==='specimens'){
-   const s=specimens[specimen];
-   panel.innerHTML=`<div class="control-row"><label>Specimen <select id="studio-specimen">${options(specimens.map((_,i)=>[i,'Specimen '+(i+1)]),specimen)}</select></label><button id="studio-reveal" aria-pressed="${reveal}">${reveal?'Hide identification':'Reveal identification'}</button></div><div class="foundation-tissue-layout">${specimenFigure(s,reveal)}<div aria-live="polite">${reveal?`<h3>${escape(s.name)}</h3><p>${escape(s.evidence)}</p><p>${escape(s.contrast)}</p>`:'<p>Inspect fiber orientation, cell shape, nuclei and staining. Describe the evidence before revealing the identification.</p>'}</div></div>`;
-   on('#studio-specimen',ev=>{specimen=+ev.target.value;reveal=false;draw();});
-   panel.querySelector('#studio-reveal').onclick=()=>{reveal=!reveal;draw();};
+   mountFoundationMicroscope(panel,{specimens,all:data.specimens,section,figure:specimenFigure,escape});
   }
   if(view==='video')panel.innerHTML=player;
   if(view==='written')panel.innerHTML='<h3>Explain it in your own words.</h3>'+writtenHTML(written);

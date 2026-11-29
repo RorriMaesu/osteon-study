@@ -5,6 +5,7 @@ import {resolveActivityRoles} from './motion-activity-roles.js';
 import {poseScopeMatches} from './motion-pose-ik.js';
 import {activityScope} from './motion-activity-scope.js';
 import {activities,sampleActivity} from './motion-activities.js';
+import {kneeFrameDrawing,mountKneePrediction} from './motion-knee-prediction.js';
 import {createMotionRevealPreference,observeMotionReveal} from './motion-reveal-preference.js';
 import {setLearningContext} from './learning-context.js';
 import {viewerZoomControls} from './viewer-guidance.js';
@@ -30,6 +31,7 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
  let activity=activities[0],time=0,playing=false,loop=true,speed=1,scope='all',selectedMuscle=null;
  let showMuscles=true,onlyRelated=false,notesOpen=false,tab='muscles',page=0,pageSize=5,filter='all';
  let visibleAnatomy=null;
+ let predicting=false,predictionView='',useStills=matchMedia('(prefers-reduced-motion: reduce)').matches;
  let cameraMode='cycle',cameraView='front',cameraControls=null;
  let lastFrame=0,lastUI=0,lastRoleKey='',lastListKey='',lastContext='',roleState={rows:[],contributors:[],opposing:[],shared:[],labels:new Map()};
  const cycleBounds=new Map();
@@ -40,6 +42,7 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
   <div class="activities-choose">
    <label>Movement<select data-activity-select aria-label="Choose an everyday movement"></select></label>
    <label>Show<select data-activity-scope aria-label="Isolate a body region">${Object.entries(scopes).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label>
+   <button type="button" data-knee-launch hidden>Predict knee action</button>
   </div>
   <div class="motion-stage pose-stage activities-stage" aria-label="Animated whole-body anatomy">
    <div class="motion-status" role="status">Loading the whole-body model…</div>
@@ -55,6 +58,11 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
     ${viewerZoomControls}
    </div>
   </div>
+  <div class="knee-frames" hidden></div>
+  <div class="knee-observe" hidden>
+   <output data-knee-angle></output>
+   <div class="knee-actions"><button type="button" data-knee-position="start">Start pose</button><button type="button" data-knee-play>Play movement</button><button type="button" data-knee-position="end">End pose</button><button type="button" data-knee-visual>Compare stills</button></div>
+  </div>
   <div class="activities-controls">
    <div class="activities-timeline"><input data-activity-time type="range" min="0" max="1" step="0.01" value="0" aria-label="Animation time"><output data-activity-time-value>0.0 s</output></div>
    <div class="activities-playback" role="group" aria-label="Animation playback">
@@ -67,6 +75,7 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
    <div class="activities-summary"><span data-activity-summary>Play, pause or drag the timeline to study each phase.</span><button type="button" data-activity-phase-previous aria-label="Previous movement phase">‹</button><button type="button" data-activity-phase-next aria-label="Next movement phase">›</button></div>
   </div>
  </section>
+ <section class="knee-prediction-panel" aria-label="Predict knee action" hidden></section>
  <aside class="activities-notes" id="${prefix}-notes" aria-label="Movement muscles and notes">
   <div class="activities-notes-heading"><strong>Movement explorer</strong><button type="button" data-activity-close aria-label="Close movement explorer">×</button></div>
   <div class="activities-tabs" role="tablist" aria-label="Movement information"><button type="button" role="tab" data-activity-tab="muscles" id="${prefix}-tab-muscles" aria-controls="${prefix}-panel" aria-selected="true">Muscles</button><button type="button" role="tab" data-activity-tab="guide" id="${prefix}-tab-guide" aria-controls="${prefix}-panel" aria-selected="false" tabindex="-1">Learn</button><button type="button" role="tab" data-activity-tab="library" id="${prefix}-tab-library" aria-controls="${prefix}-panel" aria-selected="false" tabindex="-1">Find motion</button></div>
@@ -95,6 +104,57 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
  observeMotionReveal(stage);
  const on=(selector,event,fn)=>$(selector).addEventListener(event,fn);
  const button=(selector,fn)=>on(selector,'click',fn);
+ const kneePanel=$('.knee-prediction-panel'),frames=$('.knee-frames'),observations=$('.knee-observe');
+ const knee=mountKneePrediction(kneePanel,{onChange:syncPrediction,onExit:()=>togglePrediction(false)});
+ function togglePrediction(value,updateRoute=true){
+  predicting=value;playing=false;selectedMuscle=null;lastRoleKey='';lastContext='';predictionView='';
+  host.toggleAttribute('data-knee-predicting',value);
+  kneePanel.hidden=!value;observations.hidden=!value;$('.activities-notes').hidden=value;
+  if(updateRoute){
+   const url=new URL(location.href);
+   if(value){url.searchParams.set('motionMode','activities');url.searchParams.set('motionActivity','squat');url.searchParams.set('motionPractice','knee');}
+   else url.searchParams.delete('motionPractice');
+   history.replaceState(history.state,'',url);
+  }
+  if(value){setNotes(false);knee.open();}
+  else{frames.hidden=true;stage.hidden=false;time=0;lastListKey='';if(active){draw({force:true});updateUI();$('[data-knee-launch]').focus({preventScroll:true});}}
+ }
+ function syncPrediction(){
+  if(!predicting)return;
+  const item=knee.current(),key=item.id+'|'+knee.entry().checked;
+  if(predictionView!==key){playing=false;time=item.start??0;predictionView=key;}
+  const still=item.id==='step'||useStills||!ready;
+  stage.hidden=still;frames.hidden=!still;
+  if(still)frames.innerHTML=kneeFrameDrawing(item,knee.entry().checked);
+  for(const btn of observations.querySelectorAll('[data-knee-position],[data-knee-play]'))btn.hidden=still;
+  const visual=$('[data-knee-visual]');visual.hidden=!ready||item.id==='step';visual.textContent=still?'Show 3D model':'Compare stills';
+  $('[data-knee-angle]').textContent=item.id==='step'?'Solid leg = right supporting leg. Dashed leg = left.':still?'Start and end · supporting knee under body weight':'Supporting knee';
+  if(!still){viewer.setScope('all');draw({force:true});}
+ }
+ function drawPrediction(force){
+  const item=knee.current();
+  if(item.id==='step'||stage.hidden)return;
+  sample=sampleActivity(activity,time);pose=completePose(sample.pose);
+  viewer.applyActivity(pose,sample.root,{ground:activity.ground,rootRotation:sample.rootRotation,contacts:sample.contacts??sample.phase?.contacts});
+  const key='knee|'+predictionView;
+  if(force||lastRoleKey!==key){
+   lastRoleKey=key;
+   const contributors=knee.entry().checked?specimen.parts.filter(part=>/^vastus (lateralis|medialis|intermedius) muscle$/i.test(part.name||part.muscleName||'')).map(part=>part.key):[];
+   const cue=item.direction==='down'?'eccentric':'concentric';
+   viewer.color({contributors,roleCues:new Map(contributors.map(key=>[key,cue])),showMuscles:true,reveal:contributors.length>0});
+  }
+  const angle=Math.round(pose['right-knee']?.flexion||0);
+  $('[data-knee-angle]').textContent='Supporting-knee flexion · '+angle+'° (straight = 0°)';
+  $('[data-knee-play]').textContent=playing?'Pause':'Play movement';
+ }
+ button('[data-knee-launch]',()=>togglePrediction(true));
+ for(const btn of observations.querySelectorAll('[data-knee-position]'))btn.onclick=()=>seek(knee.current()[btn.dataset.kneePosition]);
+ button('[data-knee-play]',()=>{
+  const item=knee.current();
+  if(time>=item.end)time=item.start;
+  playing=!playing;lastFrame=performance.now();draw({force:true});
+ });
+ button('[data-knee-visual]',()=>{playing=false;useStills=!useStills;syncPrediction();});
  function setStatus(text,error=false){
   const status=$('.motion-status');status.hidden=!text;status.replaceChildren();
   if(!text)return;
@@ -140,6 +200,7 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
  }
  function draw({force=false}={}){
   if(!ready||!active)return;
+  if(predicting){drawPrediction(force);return;}
   const previousPhase=sample?.phase;
   sample=sampleActivity(activity,time);pose=completePose(sample.pose);
   const phaseChanged=previousPhase!==sample.phase;
@@ -157,11 +218,19 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
   const now=performance.now();
   if(!active||!ready||!playing){lastFrame=now;return;}
   const delta=Math.max(0,(now-(lastFrame||now))/1000);lastFrame=now;
+  if(predicting){
+   time=Math.min(knee.current().end,time+delta*.75);
+   if(time>=knee.current().end)playing=false;
+   draw();return;
+  }
   time+=delta*speed;
   if(time>=activity.duration){if(loop)time%=activity.duration;else{time=activity.duration;playing=false;}}
   draw({force:!playing});
  }
  function updateUI(){
+  $('[data-knee-launch]').hidden=activity.id!=='squat';
+  $('[data-knee-launch]').textContent=knee.resumable()?'Resume knee practice':'Predict knee action';
+  if(predicting)return;
   const phase=sample?.phase;
   $('[data-activity-play]').textContent=playing?'Ⅱ Pause':'▶ Play';$('[data-activity-play]').setAttribute('aria-pressed',String(playing));
   $('[data-activity-loop]').setAttribute('aria-pressed',String(loop));$('[data-activity-time]').max=activity.duration;
@@ -278,6 +347,7 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
  }
  function choose(id,{updateRoute=true}={}){
   const next=activities.find(item=>item.id===id);if(!next)return false;
+  if(predicting&&id!=='squat')togglePrediction(false);
   activity=next;time=0;playing=false;lastFrame=0;selectedMuscle=null;scope=activity.scope||'all';page=0;lastRoleKey='';lastListKey='';visibleAnatomy=null;
   filter='all';$('[data-activity-filter]').value=filter;$('[data-activity-muscle-search]').value='';
   $('[data-activity-select]').value=activity.id;viewer.setScope(scope);
@@ -286,7 +356,7 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
   if(matchMedia('(max-width:959px)').matches)setNotes(false);return true;
  }
  function selectMuscle(key){
-  if(!ready||!specimen.parts.some(part=>part.key===key))return;
+  if(predicting||!ready||!specimen.parts.some(part=>part.key===key))return;
   selectedMuscle=selectedMuscle===key?null:key;color(true);updateUI();
  }
  function seek(value){time=Math.max(0,Math.min(activity.duration,Number(value)||0));playing=false;draw({force:true});}
@@ -336,13 +406,17 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing){playing=false;updateUI();}});
  const resize=new ResizeObserver(()=>{measureList();viewer.dirty=true;});resize.observe(list);
  const stageResize=new ResizeObserver(()=>requestAnimationFrame(()=>{
-  if(!ready||!active)return;
+  if(!ready||!active||stage.hidden||!sample)return;
   if(cameraMode==='cycle')frameCycle(cameraView);
   else if(cameraMode==='focus'||cameraMode==='muscle')focusActivity();
  }));stageResize.observe(stage);
  populateActivities();
  async function open(){
   active=true;ready=false;const run=++revision;host.hidden=false;setStatus('Loading the whole-body model…');
+  const query=new URLSearchParams(location.search);
+  const requested=query.get('motionActivity')||query.get('activity')||activity.id;
+  choose(requested,{updateRoute:false});
+  if(requested==='squat'&&query.get('motionPractice')==='knee')togglePrediction(true,false);
   for(const element of host.querySelectorAll('.activities-controls button,.activities-controls input,.activities-controls select,.activities-choose select,.pose-view-actions button,[data-activity-reveal]'))element.disabled=true;
   try{
    viewer.open();
@@ -350,10 +424,14 @@ export function initActivitiesLab(host,{revealPreference=createMotionRevealPrefe
    const loaded=await viewer.loadBody();if(!active||run!==revision)return;
    specimen=loaded;descriptors=specimen.descriptors||specimen.meta.descriptors;neutral=neutralPose(descriptors);viewer.use(specimen);viewer.showGround(true);ready=true;
    for(const element of host.querySelectorAll('.activities-controls button,.activities-controls input,.activities-controls select,.activities-choose select,.pose-view-actions button,[data-activity-reveal]'))element.disabled=false;
-   const query=new URLSearchParams(location.search);
-   setStatus('');if(!choose(query.get('motionActivity')||query.get('activity')||activity.id,{updateRoute:false}))choose(activity.id,{updateRoute:false});requestAnimationFrame(measureList);
+   setStatus('');
+   if(predicting){
+    predictionView='';syncPrediction();
+    if(!stage.hidden)frameCycle(activity.view||'side');
+   }else if(!choose(requested,{updateRoute:false}))choose(activity.id,{updateRoute:false});
+   requestAnimationFrame(measureList);
   }catch(error){if(!active||run!==revision)return;ready=false;playing=false;setStatus(error.message||'The movement model could not load.',true);}
  }
- function close(){active=false;ready=false;playing=false;revision++;viewer.close();host.hidden=true;}
+ function close(){active=false;ready=false;playing=false;revision++;if(predicting)togglePrediction(false,false);viewer.close();host.hidden=true;}
  return {open,close,viewer,getState:()=>({ready,active,activity:activity.id,time,playing,loop,speed,scope,selectedMuscle,pose,sample,roles:roleState})};
 }

@@ -22,6 +22,27 @@ const cases={
       why:'X ejects 70 mL and Y ejects 85 mL. Their widths differ by 15 mL. Y opens the valve against a lower pressure and ends with a smaller volume. These are first-beat comparisons with equal filling and contractility.'
     }
   ],
+  'renal-autoregulation':[
+    {
+      prompt:'Two modeled kidneys start with the same perfusion pressure and renal blood flow. Pressure rises in both. Tubular and hormonal influences are held fixed. Compare the stabilized observations.',
+      headers:['Trial','Pressure before → after (mmHg)','Flow before → after (% of baseline)'],
+      rows:[['P','100 → 112','100 → 101'],['Q','100 → 112','100 → 112']],
+      questions:[
+        ['Which preparation is consistent with the stronger myogenic response?',['P','Q','Both show equal compensation'],0],
+        ['Which adjustment explains its flow?',['Afferent resistance fell','Afferent resistance rose after stretch','Only the efferent vessel disappeared'],1]
+      ],
+      why:'P stays closer to its original flow despite the same pressure rise. Afferent smooth muscle responds to stretch by increasing resistance, which limits the increase in flow.'
+    },{
+      prompt:'Two renal preparations experience the same moderate pressure decrease within the autoregulatory range. Assume the only difference is their afferent myogenic response.',
+      headers:['Trial','Pressure before → after (mmHg)','Flow before → after (% of baseline)'],
+      rows:[['X','105 → 92','100 → 87'],['Y','105 → 92','100 → 98']],
+      questions:[
+        ['Which preparation better maintains renal perfusion?',['X','Both are equally effective','Y'],2],
+        ['Which change to its afferent arteriole explains that result?',['It relaxes as stretch decreases','It contracts as stretch decreases','Its diameter cannot change'],0]
+      ],
+      why:'Flow in Y changes by two percentage points despite the pressure drop. Relaxation lowers afferent resistance and partly offsets the driving-pressure loss.'
+    }
+  ],
   'collecting-duct':[
     {
       prompt:'Two collecting ducts receive the same volume and solute load. ADH exposure and the number of available water channels are equally high. Compare water movement along a short medullary segment.',
@@ -48,7 +69,7 @@ const sessionKeys=['initial','revisit'];
 const recordKey=(kind,session,stage)=>kind+':'+sessionKeys[session]+':'+stage;
 
 export function validMechanismRecord(key,record,kind){
-  const match=/^(afterload|collecting-duct):(initial|revisit):(first|retry)$/.exec(key);
+  const match=/^(afterload|collecting-duct|renal-autoregulation):(initial|revisit):(first|retry)$/.exec(key);
   return Boolean(match&&match[1]===kind&&record&&Number.isSafeInteger(record.at)&&record.at>=0&&
     (match[3]==='first'?typeof record.helped==='boolean':record.helped===true)&&
     Array.isArray(record.answers)&&record.answers.length===2&&record.answers.every(a=>Number.isInteger(a)&&a>=0&&a<3));
@@ -72,7 +93,7 @@ export function mountMechanismTransfer(container,kind,store){
   const host=container?.matches?.(selector)?container:container?.querySelector(selector);
   if(!host||host.dataset.transferMounted||!cases[kind])return;
   host.dataset.transferMounted='true';
-  const body=host.querySelector('[data-transfer-body]'),memory=new Map(),spring=kind==='collecting-duct';
+  const body=host.querySelector('[data-transfer-body]'),memory=new Map(),spring=kind==='collecting-duct'||kind==='renal-autoregulation';
   const read=key=>store?(spring?store.read('mechanism:'+key):store.read().mechanismRecall?.[key]):memory.get(key);
   function save(key,value){
     if(!validMechanismRecord(key,value,kind))return;

@@ -3,6 +3,8 @@ import {validPractical} from './ap2-practical-session.js';
 import {validTermRun} from './term-mock-records.js';
 import {validMechanismRecord} from './mechanism-transfer.js';
 import {validEndocrineTrial} from './ap2-feedback-reasoning.js';
+import {validCaseProgress} from './ap2-case-progress.js';
+import {validECGWork} from './ap2-ecg-marking.js';
 
 export const AP2_KEY = 'osteon-ap2-v1';
 const counts = [5,4,3,4,5,11,6,5,6];
@@ -131,6 +133,9 @@ export function validAP2Records(records) {
     }))return false;
   }
   if (!Object.entries(records.studied).every(([id,date]) => validSection(id) && when(date))) return false;
+  if(records.ecgStudy!==undefined&&!validECGWork(records.ecgStudy))return false;
+  if(records.caseProgress!==undefined&&!(obj(records.caseProgress)&&Object.entries(records.caseProgress).every(([key,v])=>
+    /^[a-z-]{2,60}$/.test(key)&&validCaseProgress(v))))return false;
   if(records.mechanismRecall!==undefined && !(obj(records.mechanismRecall) && Object.entries(records.mechanismRecall).every(([key,v])=>validMechanismRecord(key,v,'afterload'))))return false;
   if (records.guidedPredictions!==undefined && !(obj(records.guidedPredictions) && Object.entries(records.guidedPredictions).every(([key,entry])=>{
     const match=/^(\d+\.\d+)\/(\d{1,2})$/.exec(key);

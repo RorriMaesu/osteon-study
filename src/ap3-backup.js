@@ -5,6 +5,7 @@ import {validTermRun} from './term-mock-records.js';
 import {validMechanismRecord} from './mechanism-transfer.js';
 import {validAnswerReview} from './answer-review-data.js';
 import {springLabRoutePattern} from './ap3-lab-links.js';
+import {validCaseProgress} from './ap3-lab-progress.js';
 
 const sectionIds=new Set(chapters.flatMap(c=>c.sections.map(s=>s.id)));
 const time=n=>Number.isSafeInteger(n)&&n>=0;
@@ -39,7 +40,8 @@ export function validatedBackup(file){
   const entries=Object.entries(file.records);
   for(const [key,v] of entries){
     let valid=false;
-    if(key.startsWith('mechanism:'))valid=validMechanismRecord(key.slice(10),v,'collecting-duct');
+    if(key.startsWith('labcase:'))valid=validCaseProgress(key,v);
+    else if(key.startsWith('mechanism:'))valid=validMechanismRecord(key.slice(10),v,'collecting-duct')||validMechanismRecord(key.slice(10),v,'renal-autoregulation');
     else if(key.startsWith('mock:'))valid=key==='mock:'+v?.id && validTermRun(v,'ap3');
     else if(key.startsWith('run:'))valid=validRun(key.slice(4),v);
     else if(record(v)){

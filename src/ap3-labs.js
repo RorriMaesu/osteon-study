@@ -11,16 +11,18 @@ import { ductSignals,gameteTimeline,familyEvidence,pregnancyLabor } from './ap3-
 import springFigures from './ap3-figures.json' with {type:'json'};
 import { renderMechanismTransfer,mountMechanismTransfer } from './mechanism-transfer.js';
 import { getTutorAssessmentMode } from './learning-context.js';
+import {innate,surveillance,digestion,coupling,glucose,autoregulation,fertilization,fetalDevelopment} from './ap3-aligned-cases.js';
+import {restoreCaseProgress,saveCaseProgress} from './ap3-lab-progress.js';
 
 export const chapterLabs = {
-  21: [drainage, lymphTissue, antibody, immuneRecognition, immuneDisorders],
+  21: [drainage, lymphTissue, antibody, immuneRecognition, immuneDisorders, innate, surveillance],
   22: [breathing, ventilation, spirometry, gasSurface, oxygenCarriage, altitude, lungDevelopment],
-  23: [absorption, digestiveRoutes, intestinalTissue, gutWall, gastricGlands, lipidJourney],
-  24: [fedFast, heat, foodEnergy, alanineFates],
-  25: [nephron, excretion, collectingDuct, filtrationPressure, renalSignals],
+  23: [absorption, digestiveRoutes, intestinalTissue, gutWall, gastricGlands, lipidJourney, digestion],
+  24: [fedFast, heat, foodEnergy, alanineFates, coupling, glucose],
+  25: [nephron, excretion, collectingDuct, filtrationPressure, renalSignals, autoregulation],
   26: [waterShift, acidBase, compensation, electrolyteRoles],
   27: [ovarian, sperm, gonadField, ductSignals, gameteTimeline],
-  28: [development, birth, pedigree, cleavageFields, familyEvidence, pregnancyLabor],
+  28: [development, birth, pedigree, cleavageFields, familyEvidence, pregnancyLabor, fertilization, fetalDevelopment],
 };
 
 function escapeText(value) {
@@ -38,14 +40,14 @@ function renderTable({ caption, headers, rows }) {
 
 // Show measurements only at observed times and preserve their true spacing.
 // The adjacent HTML table supplies the same values to screen-reader users.
-export function renderPlot({ x, y, rows, ymax, series, frameTimes, measureExtrema }, cursor = -1, marks={}) {
+export function renderPlot({ x, y, rows, ymin, ymax, series, frameTimes, measureExtrema }, cursor = -1, marks={}) {
   const left=56, right=390, top=20, bottom=130;
   const xmin=rows[0][0], xmax=rows.at(-1)[0];
-  const measured=rows.flatMap(r=>r.slice(1)), min=Math.min(0,...measured);
+  const measured=rows.flatMap(r=>r.slice(1)), min=ymin??Math.min(0,...measured);
   const max=ymax ?? Math.max(0,...measured);
   const px=v=>left+(right-left)*(v-xmin)/(xmax-xmin||1);
   const py=v=>bottom-(bottom-top)*(v-min)/(max-min||1);
-  const ticks=min<0?[min,0,max]:[0,max/2,max];
+  const ticks=min<0?[min,0,max]:[min,(min+max)/2,max];
   const labels=series||[y];
   const dashes=['','7 3','2 3'];
   const colors=['currentColor','#578cd0','#ba7e3c'];
@@ -78,9 +80,10 @@ function selectOptions(values, selected=0) {
 function renderField(media) {
   const [fullWidth,fullHeight]=media.size;
   const url='assets/ap3-figures/'+media.figure+'.webp';
+  const pins=(media.markers||[]).map(([x,y],i)=>'<g data-ap3-field-marker="'+i+'" style="cursor:pointer"><circle cx="'+x+'" cy="'+y+'" r="16" fill="transparent"/><circle cx="'+x+'" cy="'+y+'" r="9" fill="#192e36" stroke="white" stroke-width="1.5"/><text x="'+x+'" y="'+(y+4)+'" font-size="11" text-anchor="middle" fill="white">'+String.fromCharCode(65+i)+'</text></g>').join('');
   return '<figure class="ap3-lab-field"><svg role="img" aria-label="'+escapeText(media.description)+
     '" viewBox="'+media.box.join(' ')+'" style="display:block;width:100%;max-width:480px;height:auto">'+
-    '<image href="'+url+'" x="0" y="0" width="'+fullWidth+'" height="'+fullHeight+'"/></svg>'+
+    '<image href="'+url+'" x="0" y="0" width="'+fullWidth+'" height="'+fullHeight+'"/>'+pins+'</svg>'+
     '<figcaption>'+escapeText(media.kind)+' · OpenStax, Anatomy and Physiology 2e, figure '+media.figure+
     '. '+escapeText(media.credit)+' <a href="#ap3-lesson-'+media.section+'/figures/'+media.figure+'">Full figure and attribution</a></figcaption></figure>';
 }
@@ -189,7 +192,7 @@ function experimentBody(activity,state) {
       const prior=activity.run(state.values,state.responses.slice(0,i));
       return '<li>'+escapeText(prior.question)+' · '+escapeText(prior.choices[pick])+' · '+(pick===0?'Correct':'Review: '+escapeText(prior.choices[0]))+'</li>';
     }).join('')+'</ol></details>':'';
-  const hash=activity.title.length+Object.values(state.values).reduce((sum,v)=>sum+Math.round(Number(v)*10),0);
+  const hash=activity.title.length+state.responses.length+Object.values(state.values).reduce((sum,v)=>sum+Math.round(Number(v)*10),0);
   const visual=(data.media?renderField(data.media):'')+
     (data.duct?renderCollectingDuct(data.duct,locked):'')+
     (data.plot?'<div data-ap3-observed-plot>'+renderPlot(data.plot,locked?state.frame:-1,state.marks)+'</div>':'');
@@ -197,9 +200,20 @@ function experimentBody(activity,state) {
   const evidence=(visual?'<div class="spring-evidence-switch" role="group" aria-label="Evidence view"><button type="button" data-spring-medium="visual">'+(data.plot?'Graph':'Figure')+'</button><button type="button" data-spring-medium="table">Data table</button></div><div data-spring-visual>'+visual+'</div><div data-spring-table>'+table+'</div>':table)+
     (data.plot?.measureExtrema?'<div data-ap3-measure-tool>'+markVolumes(data.plot,state.marks,locked)+'</div>':'')+
     responses+(data.note?'<p>'+escapeText(data.note)+'</p>':'');
-  const answer='<h3>'+escapeText(data.question)+'</h3>'+optionsHtml(data.choices,hash,locked,state.choice)+
+  const first=state.first?.[state.responses.length];
+  const hint=data.hint&&!locked?state.hintUsed?'<p role="status">Hint · '+escapeText(data.hint)+'</p>':'<button type="button" data-ap3-hint>Give me a hint</button>':'';
+  const caseStatus=activity.rememberCase?'<p class="spring-position">'+(state.resumed?'Resumed · ':'')+'Decision '+(state.responses.length+1)+'</p>':'';
+  const calculations=data.calculations?'<fieldset><legend>Calculate fresh-air delivery</legend><p>Dead space per breath · '+data.dead+' mL. Give each result in L/min to two decimal places.</p>'+
+    data.calculations.map(([letter,volume,rate,expected])=>{
+      const value=state.marks[letter]??'';
+      const grade=locked?' · '+(Math.abs(Number(value)-expected)<0.00501?'Correct':'Review')+' · ('+volume+' − '+data.dead+') × '+rate+' ÷ 1,000 = '+expected.toFixed(2)+' L/min':'';
+      return '<label style="display:block">'+letter+' · '+volume+' mL × '+rate+'/min <input data-ap3-air="'+letter+'" type="number" step="0.01" min="0" inputmode="decimal" value="'+escapeText(value)+'"'+(locked?' disabled':'')+'> '+grade+'</label>';
+    }).join('')+'<p data-ap3-air-status role="status"></p></fieldset>':'';
+  const answer=caseStatus+calculations+'<h3>'+escapeText(data.question)+'</h3>'+optionsHtml(data.choices,hash,locked,state.choice)+hint+
     '<div role="status" data-ap3-verdict tabindex="-1">'+(locked?
       (data.plot?.measureExtrema?volumeVerdict(data,state):'<p><strong>'+(state.choice===0?'Correct.':'Expected prediction · '+escapeText(data.choices[0])+'.')+'</strong> '+escapeText(data.why)+'</p>')+
+      (first?'<p>First response · '+escapeText(data.choices[first.choice])+' · '+(first.choice===0?'correct':'review')+(first.helped?' with a hint':' without the lab hint')+'. '+
+        (first.choice!==0?'<a href="#ap3-progress/note-'+activity.section+'-'+state.values.trial+'-'+state.responses.length+'">Edit my study note</a>':'')+'</p>':'')+
       (state.responses.length&&!data.nextDecision?'<p>Case complete · '+(state.responses.filter(pick=>pick===0).length+Number(state.choice===0))+' of '+(state.responses.length+1)+' decisions correct.</p>':''):'')+'</div>'+
     (locked?(data.result?renderTable(data.result):'')+resultIllustration(activity,data)+
       (data.plotAfter?'<div data-ap3-result-plot>'+renderPlot(data.plotAfter,state.frame)+'</div>':'')+
@@ -208,7 +222,7 @@ function experimentBody(activity,state) {
       '<div data-ap3-frame-text aria-live="polite">'+frameBody(data,state.frame)+'</div>'+
       (data.nextDecision?'<button type="button" class="course-primary" data-ap3-decision-next>'+escapeText(data.nextDecision)+'</button>':'')+
       '<button type="button" data-ap3-reset>'+(state.responses.length||data.nextDecision?'Restart case':'Repeat this prediction')+'</button>'+
-      (activity===collectingDuct?' <button type="button" data-ap3-discuss>Discuss my result</button>':'')+
+      (activity===collectingDuct||activity.rememberCase?' <button type="button" data-ap3-discuss>Discuss my result</button>':'')+
       (activity.nextTrial?' <button type="button" data-ap3-new-trial>Try another condition</button>':''):'');
   return {evidence,answer};
 }
@@ -223,7 +237,7 @@ function activityContent(activity,state) {
     '<div data-ap3-lab-body class="spring-lab-columns"><section class="spring-lab-evidence" aria-label="Evidence and settings"><p>'+escapeText(activity.intro)+'</p>'+
     '<div class="course-actions">'+controlsFor(activity,state)+'</div><div data-spring-observations>'+evidence+'</div></section>'+
     '<section class="spring-lab-question" aria-label="Question and feedback"><div data-spring-question>'+answer+'</div>'+
-    (activity===collectingDuct?renderMechanismTransfer('collecting-duct'):'')+
+    (activity===collectingDuct?renderMechanismTransfer('collecting-duct'):activity===autoregulation?renderMechanismTransfer('renal-autoregulation'):'')+
     '<p><a href="#ap3-lesson-'+activity.section+'">Review lesson '+activity.section+'</a></p></section></div>';
 }
 
@@ -243,6 +257,8 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
   const listener={signal:controller.signal};
   const current=()=>list[state.activityIndex];
   const body=()=>root.querySelector('[data-ap3-lab-body]');
+  const restoreCase=()=>restoreCaseProgress(current(),state,store);
+  const saveCase=()=>saveCaseProgress(current(),state,store);
   const publish=()=>onContext?.(springLabTutorContext(chapterId,current(),state));
   function syncWorkspace(){
     for(const button of root.querySelectorAll('[data-spring-pane]'))button.setAttribute('aria-pressed',String(button.dataset.springPane===(root.dataset.pane||'question')));
@@ -258,7 +274,11 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
     syncWorkspace();publish();
   };
   const navigate=()=>onNavigate?.(state.activityIndex,studySettings(current(),state));
-  const mountTransfer=()=>{syncWorkspace();if(current()===collectingDuct)mountMechanismTransfer(root,'collecting-duct',store);};
+  const mountTransfer=()=>{
+    syncWorkspace();
+    if(current()===collectingDuct)mountMechanismTransfer(root,'collecting-duct',store);
+    if(current()===autoregulation)mountMechanismTransfer(root,'renal-autoregulation',store);
+  };
   function mark(key,index,focus){
     const plot=current().run(state.values).plot;
     if(!plot?.measureExtrema||state.choice!==null)return;
@@ -270,6 +290,8 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
     publish();
     if(focus)root.querySelector('[data-ap3-measure="'+key+'"]').focus({preventScroll:true});
   }
+  restoreCase();
+  if(state.resumed)root.querySelector('[data-ap3-lab-activity]').innerHTML=activityContent(current(),state);
   mountTransfer();publish();
 
   function updateControl(input) {
@@ -278,6 +300,7 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
     if(!control)return;
     state.values[key]=Number(input.value);
     state.choice=null;state.responses=[];state.frame=0;state.marks={next:'peak'};
+    restoreCase();
     if(!control.labels) {
       const value=input.value+' '+control.unit;
       root.querySelector('[data-ap3-value="'+key+'"]').textContent=value;
@@ -290,6 +313,7 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
     const target=event.target;
     if(target.matches('[data-ap3-activity]')){
       state=makeState(list,Number(target.value));
+      restoreCase();
       root.querySelector('[data-ap3-lab-activity]').innerHTML=activityContent(current(),state);
       mountTransfer();
       publish();navigate();
@@ -307,10 +331,12 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
 
   root.addEventListener('input',event=>{
     const target=event.target;
+    if(target.matches('[data-ap3-air]')){state.marks[target.dataset.ap3Air]=target.value;publish();return;}
     if(target.matches('[data-ap3-excursion]')){state.marks.excursion=target.value;publish();}
     if(target.matches('input[data-ap3-control]'))updateControl(target);
     if(!target.matches('[data-ap3-frame]'))return;
     state.frame=Number(target.value);
+    saveCase();
     const data=current().run(state.values,state.responses);
     target.setAttribute('aria-valuetext',data.frames[state.frame][0]);
     root.querySelector('[data-ap3-frame-text]').innerHTML=frameBody(data,state.frame);
@@ -320,6 +346,14 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
   },listener);
 
   root.addEventListener('click',event=>{
+    const region=event.target.closest('[data-ap3-field-marker]');
+    if(region&&current()===intestinalTissue&&state.choice===null){
+      const trial=current().run(state.values,state.responses);
+      const label='Region '+String.fromCharCode(65+Number(region.dataset.ap3FieldMarker));
+      const choice=body().querySelector('[data-ap3-choice="'+trial.choices.indexOf(label)+'"]');
+      if(choice){root.dataset.pane='question';choice.click();}
+      return;
+    }
     const point=event.target.closest('[data-ap3-point]');
     if(point){mark(state.marks.next,Number(point.dataset.ap3Point),false);return;}
     const button=event.target.closest('button');
@@ -327,8 +361,17 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
     if(button.dataset.springPane){root.dataset.pane=button.dataset.springPane;syncWorkspace();return;}
     if(button.dataset.springMedium){root.dataset.medium=button.dataset.springMedium;syncWorkspace();return;}
     const isRoute=!!current().routes;
+    if(button.hasAttribute('data-ap3-hint')&&state.choice===null){
+      state.hintUsed=true;saveCase();refreshBody();body().querySelector('[data-ap3-choice]')?.focus();return;
+    }
     if(button.hasAttribute('data-ap3-choice')){
       const choice=Number(button.dataset.ap3Choice);
+      if(current()===ventilation){
+        const fields=[...root.querySelectorAll('[data-ap3-air]')];
+        const missing=fields.find(field=>!Number.isFinite(field.valueAsNumber)||field.valueAsNumber<0);
+        if(missing){root.querySelector('[data-ap3-air-status]').textContent='Enter a nonnegative calculation for both patterns before choosing.';missing.focus();return;}
+        for(const field of fields)state.marks[field.dataset.ap3Air]=field.value;
+      }
       if(current()===spirometry){
         const missing=['peak','trough'].find(key=>!Number.isInteger(state.marks[key]));
         const field=missing?body().querySelector('[data-ap3-measure="'+missing+'"]'):body().querySelector('[data-ap3-excursion]');
@@ -341,26 +384,29 @@ export function mountLab(root,chapterId,initialIndex=0,onContext,{settings={},on
       if(isRoute){
         state.routeChoice=choice;state.routeCorrect=choice===0;
       }else state.choice=choice;
-      refreshBody();
+      saveCase();refreshBody();
       const focus=isRoute?(state.routeCorrect?'[data-ap3-next]':'[data-ap3-choice="'+choice+'"]'):'[data-ap3-verdict]';
       body().querySelector(focus)?.focus();
     }else if(button.hasAttribute('data-ap3-decision-next')&&state.choice!==null){
       state.responses.push(state.choice);state.choice=null;state.frame=0;
+      state.hintUsed=false;saveCase();
       refreshBody();body().querySelector('[data-ap3-choice]')?.focus();
     }else if(button.hasAttribute('data-ap3-next')&&state.routeCorrect){
       state.step++;state.routeCorrect=false;state.routeChoice=null;
       refreshBody();body().querySelector('[data-ap3-focus]')?.focus();
-    }else if(button.hasAttribute('data-ap3-discuss')&&current()===collectingDuct&&state.choice!==null&&getTutorAssessmentMode()!=='exam'){
+    }else if(button.hasAttribute('data-ap3-discuss')&&(current()===collectingDuct||current().rememberCase)&&state.choice!==null&&getTutorAssessmentMode()!=='exam'){
       publish();
       document.querySelector('#tutor-launch')?.click();
     }else if(button.hasAttribute('data-ap3-new-trial')&&current().nextTrial){
       state=makeState(list,state.activityIndex,current().nextTrial(state.values));
+      restoreCase();
       root.querySelector('[data-ap3-lab-activity]').innerHTML=activityContent(current(),state);
       mountTransfer();
       publish();navigate();body().querySelector('[data-ap3-choice]')?.focus();
     }else if(button.hasAttribute('data-ap3-reset')){
       state.responses=[];
       state.step=0;state.routeCorrect=false;state.routeChoice=null;state.choice=null;state.frame=0;state.marks={next:'peak'};
+      state.hintUsed=false;state.resumed=false;saveCase();
       refreshBody();body().querySelector('[data-ap3-choice]')?.focus();
     }
   },listener);

@@ -46,19 +46,25 @@ export const breathing = {
   },
 };
 
+const tidalVolumes=[500,300,400,600,375];
+const patternChoices=tidalVolumes.map(volume=>volume+' mL × '+6000/volume+'/min');
 export const ventilation = {
   title: 'Compare breathing patterns', section: '22.3',
-  intro: 'Both patterns deliver 6.0 L/min minute ventilation. Adjust dead-space volume, assumed the same for each breath in both patterns. Predict fresh air reaching alveoli each minute.',
-  controls: [slider('dead', 'Dead space per breath', 100, 200, 10, 150, 'mL')],
-  run({ dead }) {
+  intro: 'Design two breathing patterns with the same minute ventilation. For each, subtract dead space from tidal volume before multiplying by rate. Divide mL/min by 1,000 to get L/min.',
+  controls: [select('a','Pattern A',patternChoices),{...select('b','Pattern B',patternChoices),initial:1},slider('dead', 'Dead space per breath', 100, 200, 10, 150, 'mL')],
+  nextTrial:({a=0,b=1,dead=150})=>({a:(Number(a)+1)%tidalVolumes.length,b:(Number(b)+2)%tidalVolumes.length,dead}),
+  run({dead,a:indexA=0,b:indexB=1}) {
     dead=Number(dead);
-    const a=(500-dead)*12/1000, b=(300-dead)*20/1000;
+    const va=tidalVolumes[indexA],vb=tidalVolumes[indexB],ra=6000/va,rb=6000/vb;
+    const a=(va-dead)*ra/1000,b=(vb-dead)*rb/1000;
+    const choices=['Pattern A','Pattern B','Both deliver the same fresh-air volume'],answer=a===b?2:a>b?0:1;
     return {
-      observation:table('Two breathing patterns',['Pattern','Tidal volume (mL)','Rate (breaths/min)'],[['A',500,12],['B',300,20]]),
+      observation:table('Both patterns deliver 6 L/min minute ventilation',['Pattern','Tidal volume (mL)','Rate (breaths/min)'],[['A',va,ra],['B',vb,rb]]),
+      calculations:[['A',va,ra,a],['B',vb,rb,b]],dead,
       question:'Which delivers more fresh air to the alveoli per minute?',
-      choices:['Pattern A','Pattern B','Both deliver the same fresh-air volume'],
-      why:'Each breath fills the same dead space. Pattern B fills it 20 times each minute, compared with 12 times for pattern A.',
-      frames:[frame('Conducting airways','Dead space is '+dead+' mL per breath.'),frame('Fresh air per breath','A: '+(500-dead)+' mL. B: '+(300-dead)+' mL.'),frame('Alveolar ventilation','A: '+a.toFixed(2)+' L/min. B: '+b.toFixed(2)+' L/min. Subtract dead space before multiplying by rate.')],
+      choices:[choices[answer],...choices.filter((_,i)=>i!==answer)],
+      why:a===b?'The rates and volumes match, so both patterns deliver equal minute and alveolar ventilation.':'At equal minute ventilation, the faster pattern fills the same dead space more times per minute, reducing fresh-air delivery.',
+      frames:[frame('Conducting airways','Dead space is '+dead+' mL per breath.'),frame('Fresh air per breath','A: '+(va-dead)+' mL. B: '+(vb-dead)+' mL.'),frame('Alveolar ventilation','A: '+a.toFixed(2)+' L/min. B: '+b.toFixed(2)+' L/min. Subtract dead space before multiplying by rate.')],
     };
   },
 };

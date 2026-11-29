@@ -1,4 +1,6 @@
 import {selectedCourse} from './course-home.js';
+import {foundationPracticeSummary} from './foundation-evidence.js';
+import {savedKneeEvidence} from './motion-knee-prediction.js';
 import {activeChapters} from './chapters.js';
 import {chapter11Muscles} from './chapter11-muscles.js';
 import {worksheetTermIds,worksheetSourcesByTerm} from './muscle-label-ui.js';
@@ -130,6 +132,13 @@ export function initPractice({viewer,setDivision,setView,selectTerm,dialog,toast
  $('#progress-muscle-diagrams').onclick=()=>document.dispatchEvent(new CustomEvent('openmuscleworksheet',{detail:{due:!!worksheetDue,from:'progress'}}));
  $('#progress-muscle-spatial').onclick=()=>document.dispatchEvent(spatialDue?new CustomEvent('openmusclespatial',{detail:{due:true,from:'progress'}}):new Event('openmusclelabeling'));
  $('#progress-professor-muscles').onclick=()=>document.dispatchEvent(new Event('openprofessormusclereview'));
+ const evidenceRows=foundationPracticeSummary(localStorage);
+ if(evidenceRows.length)$('#progress-view .section-intro').insertAdjacentHTML('afterend','<section class="learning-panel"><h2>Evidence practice</h2><p>First responses by activity. Delayed recall counts an independently correct new case at least three days after the first case.</p>'+evidenceRows.map(row=>'<p><a href="#evidence-'+row.section+'">'+e(row.label)+'</a> · '+row.independent+' solved independently · '+row.helped+' with help · '+row.review+' to revisit · '+row.later+' recalled later</p>').join('')+'</section>');
+ const kneeEvidence=savedKneeEvidence(localStorage);
+ if(kneeEvidence){
+  const anchor=evidenceRows.length?$('#progress-view .section-intro').nextElementSibling:$('#progress-view .section-intro');
+  anchor.insertAdjacentHTML('afterend',`<section class="learning-panel"><h3><a href="?motionMode=activities&amp;motionActivity=squat&amp;motionPractice=knee#motion">Knee action in Motion Lab ↗</a></h3><p>${kneeEvidence.independent} solved independently · ${kneeEvidence.helped} practiced with help · ${kneeEvidence.review} to revisit · ${kneeEvidence.later} recalled later</p><p class="tiny">${e(kneeEvidence.cue)}</p></section>`);
+ }
  $('#progress-muscle-checklist').onclick=()=>{
   const rows=muscleCoverage.map(row=>{
    const source=worksheetSourcesByTerm.get(row.id),model=courseMuscleTargetById.get(row.id);

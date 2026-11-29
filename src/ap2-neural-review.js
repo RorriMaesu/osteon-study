@@ -1,4 +1,5 @@
 import {shuffle} from './ap2-practical-session.js';
+import {openCaseProgress} from './ap2-case-progress.js';
 import {showNeuralMap} from './ap2-neural-review-maps.js';
 
 // Each stop names one decision and the link it adds to the learner's route.
@@ -29,7 +30,7 @@ export const neuralReviewStations = {
     key:'basal-routes',title:'Trace the direct and indirect basal nuclei circuits',group:'Trace a pathway',
       figure:'13.10',
     cases:[
-      {name:'Direct pathway',start:'Motor cortex excites striatal neurons for a selected movement. The output nuclei normally maintain tonic inhibition of the motor thalamus.',steps:[
+      {name:'Direct pathway',start:'Follow a signal from motor cortex through the direct pathway for a selected movement. The output nuclei normally maintain tonic inhibition of the motor thalamus.',steps:[
         stop('Which structure receives the cortical input?', 'Striatum', ['Subthalamic nucleus via the indirect striatal route', 'Motor thalamus via the output nuclei'], 'The corticostriatal synapse is excitatory. Here the direct-pathway striatal neurons increase firing.'),
         stop('Which output neurons do these striatal neurons inhibit?', 'Internal globus pallidus / substantia nigra pars reticulata', ['External globus pallidus only', 'Pontine nuclei'], 'The internal pallidum (GPi) and substantia nigra pars reticulata (SNr) provide inhibitory output to the thalamus.'),
         stop('What changes at the thalamus?', 'Inhibition from the output nuclei falls', ['Inhibition from the output nuclei rises', 'Excitation from the cerebellum disappears'], 'Inhibiting an inhibitory output releases its target from some inhibition. This is disinhibition.'),
@@ -90,6 +91,23 @@ export const neuralReviewStations = {
       ]}
     ]
   },
+  '16.4': {
+    key:'interrupt-reflex',title:'Interrupt a stretch reflex',group:'Test a prediction',
+    cases:[
+      {name:'Knee · interrupt sensory input',start:'In this model the quadriceps spindle stretches normally, but its Ia signal is blocked before entering the spinal cord. The motor neuron, its axon, skeletal muscle and descending command are intact.',steps:[
+        stop('Predict knee extension after a tendon tap and during a voluntary command.','The tap response is lost, but voluntary extension is possible',['Both responses must be lost','The tap works, but voluntary extension is lost'],'The tap needs spindle feedback to recruit the motor neuron. A descending command can still reach the same motor output.'),
+        stop('Which recording would support the modeled interruption?','The spindle fires, but its tap signal fails to arrive in the cord',['The tap signal arrives normally and the quadriceps always contracts','All motor axons stop conducting even on a voluntary command'],'Comparing the spindle and the spinal input brackets the interrupted sensory connection.')
+      ]},
+      {name:'Knee · interrupt motor output',start:'Restore the Ia afferent. Now interrupt all motor axons carrying commands from quadriceps motor neurons to the muscle. Other pathways and the muscle itself are intact.',steps:[
+        stop('Which response or recording should remain during the tap?','The spindle’s sensory volley still reaches the spinal cord',['The quadriceps contracts as strongly as before','Voluntary commands still produce full quadriceps extension'],'The sensory axon is intact, so the tap sends input centrally. The interrupted motor output prevents quadriceps contraction following either command.'),
+        stop('The knee failed to extend in both knee trials. Which comparison distinguishes the two interruptions?','Arrival of tap input at the cord and contraction with voluntary drive',['The absent knee movement alone','The tendon that was tapped in both trials'],'The isolated sensory interruption spares voluntary contraction. The isolated motor interruption spares sensory arrival. An absent reflex alone cannot localize the interruption.')
+      ]},
+      {name:'New case · interpret ankle recordings',start:'In a simulated ankle stretch reflex the spindle fires after a tap. The sensory signal reaches the spinal cord. Motor neurons fire, yet the calf muscle receives no signal. When independently activated, the muscle contracts.',steps:[
+        stop('Which connection should the student examine first?','Motor transmission between the firing motor neuron and the muscle',['The spindle’s ability to detect stretch','Entry of the sensory axon into the cord'],'Input and spinal motor firing were recorded. The failure lies farther downstream in this model. These findings alone do not distinguish a motor axon problem from failure of neuromuscular transmission.'),
+        stop('Which new observation would help separate those last two possibilities?','Whether the impulse arrives at the motor terminal beside the muscle',['Whether the absent ankle movement can be seen again','Whether the tap occurred on the same ankle'],'A terminal recording tests delivery along the axon. If the impulse reaches the terminal, the next question concerns transmission to the muscle.')
+      ]}
+    ]
+  },
   '16.5': {
     key:'ataxia-histories',title:'Separate localization from possible cause',group:'Interpret evidence',
     cases:[
@@ -109,8 +127,9 @@ export const neuralReviewStations = {
   }
 };
 
-export function mountNeuralReview(host, sectionId) {
+export function mountNeuralReview(host, sectionId,store) {
   const station=neuralReviewStations[sectionId];
+  const progress=openCaseProgress(station,store);
   host.innerHTML='<section class="ap2-guided neural-review"><h2></h2><label>Scenario <select data-neural-case></select></label><p data-neural-start></p><div data-neural-map></div><details data-neural-completed hidden><summary>Completed steps</summary><ol data-neural-trail></ol></details><div class="ap2-step"><p class="eyebrow" data-neural-position></p><h3 tabindex="-1"></h3><div class="ap2-answers" data-neural-choices></div><p role="status" data-neural-feedback></p><button type="button" data-neural-next hidden></button><button type="button" data-neural-repeat hidden>Practice this scenario again</button></div></section>';
   const pick=host.querySelector('[data-neural-case]'),trail=host.querySelector('[data-neural-trail]');
   const heading=host.querySelector('h3'),choices=host.querySelector('[data-neural-choices]');
@@ -126,59 +145,75 @@ export function mountNeuralReview(host, sectionId) {
     host.firstElementChild.append(source);
   }
   station.cases.forEach((item,index)=>pick.add(new Option(item.name,String(index))));
-  let current,position;
-
-  function showStep(focus) {
-    const step=current.steps[position];
-    host.querySelector('[data-neural-position]').textContent='Step '+(position+1)+' of '+current.steps.length;
+  function render(focus=false){
+    const caseIndex=progress.index,current=station.cases[caseIndex],run=progress.run,position=run.position;
+    pick.value=String(caseIndex);
+    const step=current.steps[position],answers=[step.right,...step.alternatives];
+    const attempts=run.responses[position]||[],solved=attempts.includes(0);
+    host.querySelector('[data-neural-start]').textContent=current.start;
     heading.textContent=step.prompt;
-    choices.replaceChildren();note.textContent='';next.hidden=true;repeat.hidden=true;
-    showNeuralMap(map,sectionId,Number(pick.value),position,correct=>{
-      if(correct)choices.querySelector('[data-right]').click();
-      else note.textContent='Try a different relay. '+step.explanation;
-    });
-    for(const name of shuffle([step.right,...step.alternatives])){
+    const final=solved&&position===current.steps.length-1;
+    host.querySelector('[data-neural-position]').textContent=final?'Scenario complete':'Step '+(position+1)+' of '+current.steps.length;
+    history.hidden=!position&&!solved;
+    trail.replaceChildren(...current.steps.slice(0,position+Number(solved)).map(s=>{
+      const entry=document.createElement('li');entry.textContent=s.right;return entry;
+    }));
+    function hint(){
+      if(sectionId==='13.2'){
+        return [
+          ['Trace the arrow leaving motor cortex. Stop at its first target, before the circuit reaches either output nucleus.',
+           'Follow the branch that reaches the inhibitory output to the thalamus without a relay in GPe.',
+           'If inhibitory neurons fire less, what happens to their target?',
+           'Follow the excitatory arrow back to cortex after thalamic inhibition falls.'],
+          ['Start with the striatal inhibitory projection in the indirect branch.',
+           'Identify the structure normally receiving inhibition from GPe.',
+           'Look at the arrowhead at the connection to the output nuclei.',
+           'The output nuclei are inhibitory. Trace the effect of increasing their firing.'],
+          ['Hold the remaining inputs constant and remove part of the excitatory drive.',
+           'Follow the inhibitory projection beyond the output nuclei.']
+        ][caseIndex][position];
+      }
+      if(sectionId==='15.1')return 'Trace one connection from the last highlighted structure. Pay attention to where the fiber synapses.';
+      if(sectionId==='12.5')return 'Compare the resting voltage, the channel’s reversal potential and the firing threshold.';
+      if(sectionId==='14.3')return 'Use the named origin of the signal and the movement described in the scenario.';
+      if(sectionId==='16.4')return 'Follow the signal once from the spindle and once from voluntary drive. Which steps are shared, and where does each signal stop?';
+      return 'Separate the observation that localizes the finding from evidence about the time course or possible cause.';
+    }
+    note.textContent=solved?step.explanation:attempts.length?hint():'';
+    choices.replaceChildren();
+    next.hidden=!solved;repeat.hidden=position===0&&!attempts.length;
+    repeat.textContent='Start this scenario over';
+    next.textContent=final?(caseIndex+1<station.cases.length?'Next scenario':'Check section recall'):'Next step';
+    function choose(i,fromMap=false){
+      if(progress.run.responses[position]?.includes(0))return;
+      progress.answer(position,i);
+      if(i){
+        const btn=choices.querySelector('[data-answer-index="'+i+'"]');
+        if(!fromMap&&btn)btn.disabled=true;
+        note.textContent=hint();
+        return;
+      }
+      render();next.focus({preventScroll:true});
+    }
+    showNeuralMap(map,sectionId,caseIndex,position+Number(solved),solved?null:correct=>choose(correct?0:answers.length,true));
+    for(const i of shuffle(answers.map((_,i)=>i))){
       const choice=document.createElement('button');
-      choice.type='button';choice.textContent=name;
-      if(name===step.right)choice.dataset.right='';
-      choice.onclick=()=>{
-        if(name!==step.right){
-          choice.disabled=true;
-          note.textContent='Try another answer. '+step.explanation;
-          return;
-        }
-        for(const option of choices.children)option.disabled=true;
-        choice.classList.add('ap2-correct');
-        const link=document.createElement('li');
-        link.textContent=name;trail.append(link);
-        history.hidden=false;
-        showNeuralMap(map,sectionId,Number(pick.value),position+1,null);
-        note.textContent=step.explanation;
-        next.hidden=false;
-        next.textContent='Next step';
-        if(position+1===current.steps.length){
-          host.querySelector('[data-neural-position]').textContent='Scenario complete';
-          next.textContent=pick.selectedIndex+1<station.cases.length?'Next scenario':'Check section recall';
-          repeat.hidden=false;
-        }
-        next.focus({preventScroll:true});
-      };
+      choice.type='button';choice.textContent=answers[i];choice.dataset.answerIndex=i;
+      choice.disabled=solved||attempts.includes(i);
+      if(i===0){choice.dataset.right='';if(solved)choice.classList.add('ap2-correct');}
+      choice.onclick=()=>choose(i);
       choices.append(choice);
     }
+    repeat.onclick=()=>{progress.reset();render(true);};
+    next.onclick=()=>{
+      if(!final)progress.advance(position+1);
+      else if(caseIndex+1<station.cases.length)progress.select(caseIndex+1);
+      else{location.hash='ap2-lesson-'+sectionId+'/check';return;}
+      render(true);
+    };
     if(focus)heading.focus({preventScroll:true});
   }
-  function start(focus) {
-    current=station.cases[Number(pick.value)];position=0;
-    host.querySelector('[data-neural-start]').textContent=current.start;
-    trail.replaceChildren();history.hidden=true;history.open=false;showStep(focus);
-  }
-  pick.onchange=()=>start(false);
-  repeat.onclick=()=>start(true);
-  next.onclick=()=>{
-    if(position+1<current.steps.length){position++;showStep(true);return;}
-    if(pick.selectedIndex+1<station.cases.length){pick.selectedIndex++;start(true);return;}
-    location.hash='ap2-lesson-'+sectionId+'/check';
-  };
-  start(false);
+  pick.onchange=()=>{progress.select(Number(pick.value));history.open=false;render();};
+  render();
 }
 

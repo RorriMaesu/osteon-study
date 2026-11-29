@@ -71,6 +71,7 @@ function showHistoryRoute(initial=false){
   else if(exam4ReportId)document.dispatchEvent(new CustomEvent('exam4results',{detail:{id:exam4ReportId}}));
   else if(mockReportId)document.dispatchEvent(new CustomEvent('exam3results',{detail:{id:mockReportId}}));
   else if(Object.hasOwn(routeEvents,route))document.dispatchEvent(new Event(routeEvents[route]));
+  else if(/^evidence-(1\.[67]|2\.4|3\.1|4\.3|5\.1|8\.4|9\.6)$/.test(route))document.dispatchEvent(new CustomEvent('openlesson',{detail:{id:route.slice(9),evidence:true}}));
   else if(lesson&&isLessonId(lesson))document.dispatchEvent(new CustomEvent('openlesson',{detail:lesson}));
   else if(reader)document.dispatchEvent(new CustomEvent('openreaderpage',{detail:Number(reader[1])}));
   else if(['quick-practice','practice-results'].includes(route))setView('practice',{route,historyMode:'none'});

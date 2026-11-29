@@ -613,3 +613,27 @@ body.viewer-room-open{overflow:hidden!important}
  .professor-muscle-layout .score-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
  #prof-response { font-size: max(16px, 1em); }
 }
+
+.foundation-evidence-layout { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:clamp(10px,2vw,24px); align-items:start; }
+.foundation-evidence-layout > div:first-child:empty { display:none; }
+.foundation-evidence-layout > div:only-child, .foundation-evidence-layout > div:first-child:empty + div { grid-column:1 / -1; }
+.foundation-evidence figure { margin:0; text-align:center; }
+.foundation-evidence figure svg { display:block; width:100%; height:auto; max-height:min(32dvh,310px); }
+.foundation-evidence figcaption { font-size:.75rem; }
+.foundation-evidence form label, .foundation-evidence label:has(textarea) { display:grid; gap:.2rem; margin:.45rem 0; }
+.foundation-evidence select, .foundation-evidence textarea { max-width:100%; min-width:0; width:100%; }
+.foundation-evidence [data-ev-verdict] p { margin:.3rem 0; }
+.foundation-evidence [data-evidence-pin] { touch-action:manipulation; }
+.foundation-evidence .evidence-panes { display:none; }
+@media(max-width:700px), (max-height:600px) {
+  .foundation-evidence .evidence-panes { display:flex; }
+  .foundation-evidence[data-pane="response"] [data-ev-evidence],
+  .foundation-evidence[data-pane="evidence"] [data-ev-response] { display:none; }
+  .foundation-evidence .foundation-evidence-layout { display:block; }
+  .foundation-evidence h3, .foundation-evidence p { margin-block:.3em; }
+}
+@media(max-width:700px) {
+  .foundation-evidence-layout { grid-template-columns:minmax(0,1fr); gap:5px; }
+  .foundation-evidence figure svg { max-height:25dvh; }
+  .foundation-evidence select { font-size:1rem; }
+}

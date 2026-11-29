@@ -5,6 +5,7 @@ import {evidenceStations,addEvidenceLesson} from './ap2-evidence-labs.js';
 import {mountGuidedPredictions} from './ap2-guided-predictions.js';
 import {mountTissueModel,tissueMarkup} from './ap2-tissue-models.js';
 import {mountExerciseFlow} from './ap2-exercise-flow.js';
+import {mountUnmarkedECG} from './ap2-ecg-marking.js';
 import {mountVesselModels,vesselModelMarkup} from './ap2-vessel-walls.js';
 import {circulationPracticals} from './ap2-circulation-practicals.js';
 import {mountCirculationPractical} from './ap2-circulation-view.js';
@@ -105,6 +106,7 @@ export function openWinterExplore(body,section,requested,{store,escape,atlas}){
     add('capillaries','Compare capillary barriers',inspect,'vessel-model');
   }
   if(id==='20.4')add('exercise-flow','Distribute blood during exercise',test,'exercise-flow');
+  if(id==='19.2')add('unmarked-ecg','Read an unmarked ECG',interpret,'unmarked-ecg');
   for(const [key,title] of regionalLessons[id]||[])add(key,title,inspect,'regional');
   if(id==='15.2')add('enteric-wall','Trace a reflex in the intestinal wall',trace,'enteric');
   for(const s of evidenceStations.filter(s=>s.section===id))add(s.id,s.title,interpret,'evidence');
@@ -127,12 +129,13 @@ export function openWinterExplore(body,section,requested,{store,escape,atlas}){
     if(atlas){
       const a=document.createElement('a');a.className='course-link';a.href='?nerve='+encodeURIComponent(atlas[0])+'#atlas';a.textContent='Find '+atlas[1]+' in the whole-body Atlas';host.append(a);
     }
-  }else if(current.kind==='circulation-practical')mountCirculationPractical(host,id);
-  else if(current.kind==='neural-review')mountNeuralReview(host,id);
+  }else if(current.kind==='circulation-practical')mountCirculationPractical(host,id,store);
+  else if(current.kind==='neural-review')mountNeuralReview(host,id,store);
   else if(current.kind==='regional')addOrgansToLesson(host,id,key);
   else if(current.kind==='enteric')addEntericLesson(host,key);
   else if(current.kind==='evidence')addEvidenceLesson(host,id,key);
   else if(current.kind==='exercise-flow')mountExerciseFlow(host);
+  else if(current.kind==='unmarked-ecg')mountUnmarkedECG(host,store);
   else if(current.kind==='vessel-model'){
     host.innerHTML=vesselModelMarkup(key);mountVesselModels(host);
   }

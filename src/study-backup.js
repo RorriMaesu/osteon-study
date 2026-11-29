@@ -1,6 +1,6 @@
 import {AP2_KEY,validAP2Records} from './ap2-records.js';
 import {mergeEndocrineTrials} from './ap2-feedback-reasoning.js';
-import {springPrefix,shouldRestoreCourseRecord} from './ap3-records.js';
+import {springPrefix,shouldRestoreCourseRecord,springRecordToRestore} from './ap3-records.js';
 import {validatedBackup as validateSpring} from './ap3-backup.js';
 import {showLegacyStudyImport} from './legacy-study.js';
 import {MOCK_EXAM3_STORAGE_KEY,validMockState} from './mock-exam3-store.js';
@@ -8,6 +8,9 @@ import {MOCK_EXAM4_STORAGE_KEY,validMockExam4State} from './mock-exam4-store.js'
 import {PROFESSOR_MUSCLE_KEY,validProfessorState} from './professor-muscle-store.js';
 import {EXPOSURE_KEY,validExposure} from './exam-exposure.js';
 import {LESSON_WORK_KEY,validLessonWork} from './lesson-flow.js';
+import {evidencePrefix,validFoundationRecord} from './foundation-evidence.js';
+import {KNEE_PREDICTION_KEY,validKneeSession} from './motion-knee-prediction.js';
+import {MICROSCOPE_KEY,validMicroscopeSession} from './foundation-microscope.js';
 import {STORAGE_KEY,blankProgress,validProgress} from './storage.js';
 import {validSession} from './exam-core.js';
 import {questions} from './learning-data.js';
@@ -23,14 +26,18 @@ function validExams(x){return x===null||!!x&&Array.isArray(x.history)&&x.history
 function validLab(x){return x===null||!!x&&(!x.current||validLabRun(x.current))&&Array.isArray(x.history)&&x.history.length<=8&&x.history.every(validLabRun);}
 export function createStudyBackup(storage,{includeChat=false,includeSettings=false,ap2Records,now=Date.now()}={}){
  const backup={kind:'osteon-full-backup',schema:1,createdAt:now,progress:read(storage,STORAGE_KEY,blankProgress()),exams:read(storage,EXAMS),labTest:read(storage,LAB_TEST_KEY),lessonWork:read(storage,LESSON_WORK_KEY),questionExposure:read(storage,EXPOSURE_KEY),mockExam3:read(storage,MOCK_EXAM3_STORAGE_KEY),mockExam4:read(storage,MOCK_EXAM4_STORAGE_KEY),professorMuscles:read(storage,PROFESSOR_MUSCLE_KEY)};
+ if(storage.getItem(KNEE_PREDICTION_KEY)!==null)backup.kneePrediction=read(storage,KNEE_PREDICTION_KEY);
+ if(storage.getItem(MICROSCOPE_KEY)!==null)backup.microscope=read(storage,MICROSCOPE_KEY);
  if(ap2Records!==undefined)backup.ap2=ap2Records;
  else if(storage.getItem(AP2_KEY)!==null)backup.ap2=read(storage,AP2_KEY);
- const springRecords={};
+ const springRecords={},foundationRecords={};
  for(let i=0;i<storage.length;i++){
    const key=storage.key(i);
    if(key?.startsWith(springPrefix))springRecords[key.slice(springPrefix.length)]=read(storage,key);
+   if(key?.startsWith(evidencePrefix))foundationRecords[key.slice(evidencePrefix.length)]=read(storage,key);
  }
  if(Object.keys(springRecords).length)backup.ap3={course:'ap3',version:1,records:springRecords};
+ if(Object.keys(foundationRecords).length)backup.foundationEvidence=foundationRecords;
  if(includeChat)backup.chat={messages:read(storage,CHAT,[]),draft:storage.getItem('osteon-tutor-draft-v1')||''};
  if(includeSettings)backup.settings=Object.fromEntries(preferences.filter(k=>storage.getItem(k)!==null).map(k=>[k,storage.getItem(k)]));
  validateStudyBackup(backup);return backup;
@@ -40,6 +47,9 @@ export function validateStudyBackup(x){
  if(!x||x.kind!=='osteon-full-backup'||x.schema!==1||!Number.isFinite(x.createdAt)||!safeTree(x)||!validProgress(x.progress)||!validExams(x.exams)||!validLab(x.labTest)||(x.lessonWork!==undefined&&!validLessonWork(x.lessonWork))||(x.questionExposure!==undefined&&!validExposure(x.questionExposure)))throw new Error('This is not a valid complete Osteon backup. Nothing was changed.');
  if(x.ap2!==undefined&&!validAP2Records(x.ap2))throw new Error('The A&P II course backup is invalid.');
  if(x.ap3!==undefined)validateSpring(x.ap3);
+ if(x.kneePrediction!==undefined&&!validKneeSession(x.kneePrediction))throw new Error('The squat prediction backup is invalid.');
+ if(x.microscope!==undefined&&!validMicroscopeSession(x.microscope))throw new Error('The microscope practice backup is invalid.');
+ if(x.foundationEvidence!==undefined&&(!x.foundationEvidence||Array.isArray(x.foundationEvidence)||typeof x.foundationEvidence!=='object'||!Object.entries(x.foundationEvidence).every(([k,v])=>validFoundationRecord(k,v))))throw new Error('The anatomy evidence practice backup is invalid.');
  if(x.mockExam3!==undefined&&x.mockExam3!==null&&!validMockState(x.mockExam3))throw new Error('The Exam 3 mock backup is invalid. Nothing was changed.');
  if(x.mockExam4!==undefined&&x.mockExam4!==null&&!validMockExam4State(x.mockExam4))throw new Error('The Exam 4 mock backup is invalid.');
  if(x.professorMuscles!==undefined&&x.professorMuscles!==null&&!validProfessorState(x.professorMuscles))throw new Error('The professor’s muscle review backup is invalid. Nothing was changed.');
@@ -57,6 +67,10 @@ export function restoreStudyBackup(storage,x){
      if(shouldRestoreCourseRecord('mock:'+id,mocks[id],run))mocks[id]=run;
    }
    const winter={...x.ap2};
+   if(validAP2Records(current)){
+     if(current.ecgStudy&&!winter.ecgStudy)winter.ecgStudy=current.ecgStudy;
+     if(current.caseProgress)winter.caseProgress={...current.caseProgress,...winter.caseProgress};
+   }
    if(validAP2Records(current)&&current.endocrineTrials)winter.endocrineTrials=mergeEndocrineTrials(current.endocrineTrials,x.ap2.endocrineTrials);
    if(Object.keys(mocks).length)winter.mockRuns=mocks;
    if(validAP2Records(current)&&current.mechanismRecall){
@@ -68,9 +82,36 @@ export function restoreStudyBackup(storage,x){
    }
    writes.push([AP2_KEY,JSON.stringify(winter)]);
  }
+ for(const [field,key,validate] of [['kneePrediction',KNEE_PREDICTION_KEY,validKneeSession],['microscope',MICROSCOPE_KEY,validMicroscopeSession]]){
+   const incoming=x[field];
+   if(preview.legacy||!incoming)continue;
+   const current=read(storage,key);
+   let merged=incoming;
+   if(validate(current)){
+     const records={...current.records};
+     for(const [id,row] of Object.entries(incoming.records)){
+       const old=records[id];
+       records[id]=old?.first&&!row.first?old:{...row,first:old?.first??row.first};
+     }
+     merged={...incoming,records};
+     if(field==='microscope')merged.last={...current.last,...incoming.last};
+   }
+   writes.push([key,JSON.stringify(merged)]);
+ }
+ if(!preview.legacy&&x.foundationEvidence)for(const [suffix,value] of Object.entries(x.foundationEvidence)){
+   const key=evidencePrefix+suffix,current=read(storage,key);
+   let record=value;
+   if(validFoundationRecord(suffix,current)&&typeof current==='object'){
+     const latest=(current.updatedAt||0)>(value.updatedAt||0)?current:value;
+     const earliest=[current.first,value.first].filter(Boolean).sort((a,b)=>a.at-b.at)[0]||null;
+     record={...latest,first:earliest};
+   }
+   writes.push([key,JSON.stringify(record)]);
+ }
  if(!preview.legacy&&x.ap3)for(const [key,value] of validateSpring(x.ap3)){
    const storageKey=springPrefix+key;
-   if(shouldRestoreCourseRecord(key,read(storage,storageKey),value))writes.push([storageKey,JSON.stringify(value)]);
+   const merged=springRecordToRestore(key,read(storage,storageKey),value);
+   if(merged)writes.push([storageKey,JSON.stringify(merged)]);
  }
  if(!preview.legacy&&x.mockExam3!==undefined)writes.push([MOCK_EXAM3_STORAGE_KEY,x.mockExam3===null?null:JSON.stringify(x.mockExam3)]);
  if(!preview.legacy&&x.mockExam4!==undefined)writes.push([MOCK_EXAM4_STORAGE_KEY,x.mockExam4===null?null:JSON.stringify(x.mockExam4)]);

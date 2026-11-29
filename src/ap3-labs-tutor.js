@@ -40,6 +40,13 @@ function experimentContext(activity, state) {
   }));
   const submitted = state.choice !== null;
   const facts = [activity.intro, describeTable(data.observation)];
+  if(data.calculations){
+    for(const [letter,,,expected] of data.calculations){
+      const value=state.marks?.[letter];
+      if(value!==undefined&&value!=='')settings['Learner calculation '+letter]=value+' L/min';
+      if(submitted)facts.push('Pattern '+letter+' yields '+expected.toFixed(2)+' L/min.');
+    }
+  }
   if(data.plot?.measureExtrema){
     const marks=state.marks||{};
     for(const key of ['peak','trough']){
@@ -70,7 +77,7 @@ function experimentContext(activity, state) {
   return {
     state: { ...settings, status: submitted ? 'Prediction checked' : 'Awaiting prediction' },
     question: data.question, prediction, facts, answer,
-    hint: 'Use the observed values and units. Identify the change to compare and what stays fixed.',
+    hint: data.hint || 'Use the observed values and units. Identify the change to compare and what stays fixed.',
   };
 }
 

@@ -9,6 +9,7 @@ import {reviewWithUI,reviewHTML} from './answer-review-ui.js';
 import {setLearningContext} from './learning-context.js';
 import {practicalScores} from './ap2-practical-session.js';
 import {nextWinterSection} from './ap2-recall.js';
+import {ecgEvidence} from './ap2-ecg-marking.js';
 
 export function createExamScreens({root,page,hero,link,store,e,dialog,toast,mocks}){
   const date=n=>new Date(n).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
@@ -170,6 +171,7 @@ export function createExamScreens({root,page,hero,link,store,e,dialog,toast,mock
     `<div class="course-actions">${link('ap2-exams','Exams & results')}${r.draft?link('ap2-session','Resume exam',true):''}<details class="ap2-backup"><summary>Back up or restore all courses</summary><button data-export-study>Back up all study work</button><label>Restore backup <input type="file" data-import-study accept="application/json,.json"></label><p role="status" data-backup-status></p></details></div>
     <div class="course-grid"><article><h2>Study record</h2><p>${Object.keys(r.studied).length} / 49 sections marked studied · ${answers.filter(a=>a.correct).length} recall questions last answered correctly · ${r.reports.length} exams submitted.</p><h2>Study next</h2>${next?link('ap2-lesson-'+next.id+'/check','Practice §'+next.id+' · '+next.title):'<p>You have checked every section.</p>'}</article>
     <article><h2>Results and review notes</h2><div class="course-links">${r.reports.map(navReport).join('')||'<p>Submit an exam to see its results here.</p>'}</div></article></div>
+    ${r.ecgStudy?`<section class="course-card"><h2>ECG practice</h2><p>First pair · ${ecgEvidence(r.ecgStudy,0)}${r.ecgStudy.cases[0].firstCase?' · New pair · '+ecgEvidence(r.ecgStudy,1):''}</p>${link('ap2-lesson-19.2/activity/unmarked-ecg','Open strip practice and notes')}</section>`:''}
     <section class="course-card"><h2>By chapter</h2><div class="ap2-chapter-list">${chapters.map(ch=>{
       const ids=new Set(ch.sections.map(s=>s.id)),checked=answers.filter(a=>ids.has(a.section)),all=bank.filter(q=>ids.has(q.section)&&q.pool==='recall');
       return `<a href="#ap2-chapter-${ch.id}"><b>${ch.id}</b><span>${e(ch.title)}<small>${ch.sections.filter(s=>r.studied[s.id]).length}/${ch.sections.length} studied · ${checked.filter(a=>a.correct).length}/${all.length} recall questions correct</small></span><span>→</span></a>`;

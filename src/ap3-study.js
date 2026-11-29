@@ -1,4 +1,5 @@
 import {mountLessonFigure} from './lesson-figure.js';
+import {missedCaseNotes,editCaseNote} from './ap3-lab-progress.js';
 import {openSpringSearch,specimenRoute,springTargetKey} from './ap3-search.js';
 import {specimenAnimations,animationForTarget,specimenActivity,specimenMotionRoute} from './ap3-specimen-animations.js';
 import {chapters} from './ap3-curriculum.js';
@@ -84,6 +85,8 @@ export function initAP3({root,escape:e,toast}){
         (model?link('ap3-specimen-'+model.id,model.title+' · 3D'):link('ap3-models/'+ch.id,'Explore this chapter in 3D'))+
         (['21.1','23.7','24.3'].includes(s.id)?link(labRoute(23,5,{},s.id),'Track one dietary lipid across three chapters'):'')+
         (s.id==='27.2'?link(labRoute(27,4,{},s.id),'Trace the two meiotic arrests'):'')+
+        (s.id==='25.7'?link(labRoute(25,0,{route:0},s.id),'Review the glomerular blood route'):'')+
+        (s.id==='22.3'?link(labRoute(22,1,{},s.id),'Design two breathing patterns'):'')+
         (s.id==='25.2'?link('ap2-lesson-15.2/activity/enteric-wall','Compare autonomic reflexes in A&P II'):'')+'</div>'+
         '<div class="ap2-lesson-text"><div><p>'+e(s.explanation)+'</p></div><aside><h2>Worked example</h2><p>'+e(s.worked)+'</p></aside></div>';
     }
@@ -149,13 +152,29 @@ export function initAP3({root,escape:e,toast}){
     }}));
     root.querySelector('[data-mobile-enlarge]').onclick=()=>root.querySelector('[data-spring-specimen] [data-expand]')?.click();
   }
-  function progress(){
+  function progress(selectedNote=''){
     const runs=store.attempts(),completed=runs.filter(r=>r.submitted),notes=exams.notes(completed);
+    const labNotes=missedCaseNotes(store);
     page(hero('A&P III','My progress',[...sections.values()].filter(s=>studied(s.id)).length+' of '+sections.size+' sections marked studied')+
       mocks.entry()+
+      (labNotes.length?'<section class="course-card"><h2>Notes from lab predictions</h2>'+labNotes.map((n,i)=>{
+        const selected=selectedNote==='note-'+n.section+'-'+n.trial+'-'+n.step;
+        return '<details'+(selected?' open':'')+'><summary>§'+n.section+' · '+e(n.label)+' · Decision '+(n.step+1)+'</summary><p>'+e(n.prompt)+'</p>'+
+          '<form data-lab-note="'+i+'"><label>My study note<textarea rows="4" maxlength="1200" style="display:block;width:100%">'+e(n.text)+'</textarea></label>'+
+          '<button type="submit">Save note</button> '+link(labRoute(n.section.split('.')[0],springLessonLabs[n.section].activity,{trial:n.trial},n.section),'Reopen this case')+
+          ' <span role="status"></span></form></details>';
+      }).join('')+'</section>':'')+
       '<section class="course-card"><h2>Saved exams & practicals</h2><div class="course-actions">'+runs.filter(r=>!r.submitted).map(r=>link('ap3-session-'+r.id,'Resume '+(r.scope==='all'?'cumulative':'Chapter '+r.scope)+' '+r.mode)).join('')+'</div>'+exams.results(completed)+'</section>'+
       '<section class="course-card"><h2>Notes from missed questions</h2>'+(notes.length?'<div class="ap2-report-list">'+notes.map(({q,r,i})=>'<details><summary>§'+q.section+' · '+e(q.prompt)+'</summary>'+exams.fieldView(q)+'<p>Your response · '+e(displayAnswer(q,r.answers[i]))+'</p><strong>'+e(expectedAnswer(q))+'</strong><p>'+e(q.why)+'</p>'+exams.practiceLink(r,i,completed)+' '+exams.reviewedModel(q)+' '+link('ap3-lesson-'+q.section,'Review lesson')+' '+link('ap3-report-'+r.id,'Original result')+'</details>').join('')+'</div>':'<p>There are no open missed questions. Submitted results retain your answers and any completed recovery practice.</p>')+'</section>'+
       '<div class="course-actions"><button data-backup>Download spring study records</button><label class="course-link">Restore spring backup <input type="file" data-restore accept=".json,application/json"></label></div><p role="status" data-import-status></p>');
+    for(const form of root.querySelectorAll('[data-lab-note]')){
+      form.onsubmit=event=>{
+        event.preventDefault();
+        const n=labNotes[Number(form.dataset.labNote)];
+        form.querySelector('[role="status"]').textContent=editCaseNote(store,n.key,n.step,form.querySelector('textarea').value)?'Note saved.':'This note could not be saved.';
+      };
+    }
+    if(selectedNote)root.querySelector('details[open]:has([data-lab-note]) summary')?.focus();
     root.querySelector('[data-restore]').onchange=async ev=>{
       const file=ev.target.files[0];if(!file)return;
       try{
@@ -188,7 +207,7 @@ export function initAP3({root,escape:e,toast}){
     if(name.startsWith('ap3-session-')){exams.session(name.slice(12));return;}
     if(name.startsWith('ap3-report-')){exams.report(name.slice(11));return;}
     if(name.startsWith('ap3-recover-')){exams.recover(name.slice(12),arg);return;}
-    if(name==='ap3-progress'){progress();return;}
+    if(name==='ap3-progress'){progress(arg);return;}
     if(name==='ap3-search'){openSpringSearch({root,page,hero,link,e});return;}
     home();
   }

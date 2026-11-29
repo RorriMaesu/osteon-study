@@ -1,5 +1,13 @@
 # Credits and licensing
 
+## Evidence practice images
+
+The axial orientation exercise displays slices 11, 20 and 30 from one head CT series by Mikael Häggström, MD. Osteon crops the original section and sagittal locator in the browser. [Slice 11](https://commons.wikimedia.org/wiki/File:CT_of_a_normal_brain,_axial_11.png) · [Slice 20](https://commons.wikimedia.org/wiki/File:CT_of_a_normal_brain,_axial_20.png) · [Slice 30](https://commons.wikimedia.org/wiki/File:CT_of_a_normal_brain,_axial_30.png) · [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+The isolated posterior right patella and anterior right distal femur are Osteon renders of the registered Z-Anatomy meshes by Gauthier Kervyn and contributors, derived from BodyParts3D. Osteon changed the viewing angle and lighting and annotated the renders. [Model credits](assets/MODEL-LICENSE.md) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
+The collagen fields are cropped from Figure 4.15 of OpenStax *Anatomy and Physiology 2e*. The intestinal fields use Figures 23.19 and 23.22. Micrographs courtesy of the Regents of the University of Michigan Medical School © 2012, as credited in the textbook. Osteon added study markers and accessible descriptions. [Connective tissue](https://openstax.org/books/anatomy-and-physiology-2e/pages/4-3-connective-tissue-supports-and-protects) · [Intestinal tissue](https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines)
+
 ## A&P II pathway and ECG practicals
 
 Figures 13.10, 15.3, 19.25, and 20.6 are from *Anatomy and Physiology 2e*, J. Gordon Betts and contributing authors, © Rice University. Osteon converted the supplied illustrations to WebP. The lesson practicals use original schematics and teaching ECGs alongside the textbook figures. Access for free at [OpenStax](https://openstax.org/books/anatomy-and-physiology-2e/pages/1-introduction). [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).

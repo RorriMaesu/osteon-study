@@ -1,23 +1,12 @@
 import {circulationPracticals} from './ap2-circulation-practicals.js';
 import {shuffle} from './ap2-practical-session.js';
+import {openCaseProgress} from './ap2-case-progress.js';
+import {renderECGTrace,onsetList} from './ap2-ecg-trace.js';
 
 function heartStrip({p,qrs,reversed}){
-  const x=t=>22+96*t,base=81;
-  const bump=(t,c,width,amplitude)=>amplitude*Math.exp(-.5*((t-c)/width)**2);
-  function voltage(t){
-    return p.reduce((sum,v)=>sum+bump(t,v+.044,.021,8),0)+qrs.reduce((sum,v)=>sum+
-      bump(t,v+.012,.006,-6)+bump(t,v+.032,.008,34)+bump(t,v+.056,.009,-10)+bump(t,v+.24,.051,9),0);
-  }
-  let path='';
-  for(let i=0;i<=1200;i++){const t=i/200;path+=(i?' L':'M')+x(t).toFixed(1)+' '+(base-voltage(t)).toFixed(1);}
-  const pTime=p[0]+.044,qTime=qrs[2]+.032,pa=reversed?'B':'A',qa=reversed?'A':'B';
-  const mark=(t,name)=>`<path d="M${x(t)} 28 V${base-voltage(t)-5}" stroke="#945337" stroke-dasharray="3 2"/><text x="${x(t)}" y="23">${name}</text>`;
-  const label='Six-second ECG with marked deflections A and B. Wave timings are available below.';
-  const grid=Array.from({length:31},(_,i)=>`<path d="M${x(i/5)} 34v74" stroke="${i%5?'#e6dad3':'#bba59a'}"/>`).join('');
-  const ticks=Array.from({length:7},(_,i)=>`<text x="${x(i)}" y="132">${i} s</text>`).join('');
-  const times=list=>list.map(t=>t.toFixed(2)).join(', ');
-  return `<svg class="curr-plot" viewBox="0 0 620 144" role="img" aria-label="${label}"><g fill="#214840" text-anchor="middle" font-size="15" font-family="system-ui">${grid}${ticks}<path d="${path}" stroke="#164d49" stroke-width="2.4" fill="none"/>${mark(pTime,pa)}${mark(qTime,qa)}</g></svg>
-    <details><summary>Read the deflection timings</summary><p>Small rounded deflections begin at ${times(p)} s. Sharp complexes begin at ${times(qrs)} s. A marks the ${reversed?'third sharp complex':'first small rounded deflection'} and B marks the ${reversed?'first small rounded deflection':'third sharp complex'}.</p></details>`;
+  const markers=[{time:p[0]+.04,name:reversed?'B':'A'},{time:qrs[2]+.03,name:reversed?'A':'B'}];
+  return renderECGTrace({p,qrs},markers,'Six-second ECG with marked deflections A and B')+
+    `<details><summary>Read the deflection timings</summary><p>Small rounded deflections begin at ${onsetList(p)} s. Sharp complexes begin at ${onsetList(qrs)} s. A marks the ${reversed?'third sharp complex':'first small rounded deflection'} and B marks the ${reversed?'first small rounded deflection':'third sharp complex'}.</p></details>`;
 }
 
 function capillaryBed(which,revealed){
@@ -39,42 +28,65 @@ function branchMap(index,answers){
   return `<svg class="curr-plot" viewBox="0 0 340 156" role="img" aria-label="Two coagulation branches join a common pathway. Completed steps appear in the text sequence below."><g fill="none" stroke="#63887d" stroke-width="2"><path d="M86 40v24l81 24m88-48v24l-83 24m-2 8v27"/></g><g text-anchor="middle" font-size="13" font-family="system-ui" fill="#183d37">${tile(85,30,a&&at(1)?'Tissue factor + VIIa':'Tissue factor route',a)}${tile(255,30,!a&&at(1)?'IXa + VIIIa':'Intrinsic route',!a)}${tile(170,92,at(2)?'X → Xa':'Convergence',at(2))}${tile(170,137,at(3)?'Fibrinogen → fibrin':'Common pathway',at(3))}</g></svg>`;
 }
 
-export function mountCirculationPractical(host,section){
-  const station=circulationPracticals[section];
-  let current=0;
-  const runs=station.cases.map(()=>({answers:[],order:[],tried:new Set()}));
+function circulationHint(section,current,index,selected){
+  if(section==='19.2'){
+    if(index<2&&selected==='T wave')return 'Locate the sharp ventricular complex. A T wave is the broader rounded deflection after it. Compare its timing with the marker.';
+    if(index<2)return 'Look at the width and slope under the marker. A sharp multi-part spike and a small smooth deflection represent different electrical events.';
+    return 'Check several beats. Does every small atrial wave have a following sharp complex? If so, compare the delay across beats.';
+  }
+  if(section==='18.5')return (current===0?[
+    selected==='Xa'?'Locate convergence on the diagram. Xa acts after that point. Start at the exposed tissue factor upstream.':'Start at the exposed tissue factor. The cofactor VIIIa serves the intrinsic branch on the other side of the diagram.',
+    'Look for the substrate shared by both routes before prothrombin is converted.',
+    'Find the enzyme that acts on fibrinogen. The current question asks how that enzyme is formed.'
+  ]:[
+    'IXa is already active. Identify the cofactor for this branch. The tissue-factor partner belongs to the other route.',
+    'Both branches join before prothrombin changes. Identify the factor activated at that junction.',
+    'Separate the initial platelet plug from its later reinforcement. Which event depends on thrombin generation?'
+  ])[index];
+  if(section==='17.10')return 'Distinguish iron export, red-cell production and T-cell development. Which process does this preparation change?';
+  if(section==='20.1')return 'Locate the starting vessel first. Follow only connections still open downstream of the cell.';
+  if(section==='19.5')return 'Trace the tube from its inflow to its outflow. Compare the region in the prompt with its normal chamber or great-vessel destination.';
+  return 'Decide whether the initial disturbance affects volume, pump contraction, vascular tone or an obstruction to flow.';
+}
+
+export function mountCirculationPractical(host,section,store){
+  const station=circulationPracticals[section],progress=openCaseProgress(station,store);
   function draw(focus=false){
-    const sample=station.cases[current],run=runs[current],index=run.answers.length,q=sample.steps[index];
-    const complete=!q;
-    if(q&&!run.order.length)run.order=shuffle(q.options);
-    const visual=sample.waves?heartStrip(sample.waves):section==='20.1'?capillaryBed(current,index>0)+bedDescription:section==='18.5'?branchMap(current,run.answers):'';
-    const trail=run.answers.length?`<ol class="curr-trail" aria-label="Completed decisions">${run.answers.map(answer=>`<li>${answer}</li>`).join('')}</ol>`:'';
-    const optionList=station.cases.map((c,i)=>`<option value="${i}" ${i===current?'selected':''}>${c.name}${runs[i].answers.length===c.steps.length?' · completed':''}</option>`).join('');
-    const next=station.cases.findIndex((s,i)=>i!==current&&runs[i].answers.length<s.steps.length);
+    const current=progress.index,sample=station.cases[current],run=progress.run,index=run.position,q=sample.steps[index];
+    const complete=!q,attempts=run.responses[index]||[],solved=attempts.includes(0);
+    const trailAnswers=sample.steps.slice(0,index+Number(solved)).map(s=>s.right);
+    const visual=sample.waves?heartStrip(sample.waves):section==='20.1'?capillaryBed(current,trailAnswers.length>0)+bedDescription:section==='18.5'?branchMap(current,trailAnswers):'';
+    const trail=trailAnswers.length?`<ol class="curr-trail" aria-label="Completed decisions">${trailAnswers.map(answer=>`<li>${answer}</li>`).join('')}</ol>`:'';
+    const optionList=station.cases.map((c,i)=>`<option value="${i}" ${i===current?'selected':''}>${c.name}${progress.at(i).position>=c.steps.length?' · completed':''}</option>`).join('');
+    const next=station.cases.findIndex((s,i)=>i!==current&&progress.at(i).position<s.steps.length);
     host.innerHTML=`<section class="curr-practical"><h2>${station.title}</h2>
       ${station.cases.length>1?`<label>Preparation <select data-curr-case>${optionList}</select></label>`:''}<p>${sample.intro}</p>${visual}${trail}
-      ${complete?`<h3 tabindex="-1" data-curr-heading>Preparation complete</h3><p>${sample.steps.at(-1).why}</p><div class="course-actions">${next>=0?'<button data-curr-next-case>Next preparation</button>':''}<button data-curr-again>Try this preparation again</button><a class="course-link" href="#ap2-lesson-${section}/check">Check recall</a></div>`:
-        `<small>Decision ${index+1} of ${sample.steps.length}</small><h3 data-curr-heading tabindex="-1">${q.ask}</h3><div class="course-actions curr-options">${run.order.map((v,i)=>`<button type="button" data-curr-option="${i}" ${run.tried.has(i)?'disabled':''}>${v}</button>`).join('')}</div><p role="status" data-curr-feedback></p><button data-curr-advance hidden>${index===sample.steps.length-1?'Finish preparation':'Continue'}</button>`}${station.figure?`<p><a class="course-link" href="#ap2-lesson-${section}/figures/${station.figure}">OpenStax Figure ${station.figure}</a></p>`:''}</section>`;
+      ${complete?`<h3 tabindex="-1" data-curr-heading>Preparation complete</h3><p>${sample.steps.at(-1).why}</p><div class="course-actions">${next>=0?'<button data-curr-next-case>Next preparation</button>':''}<a class="course-link" href="#ap2-lesson-${section}/check">Check recall</a></div>`:
+        `<small>Decision ${index+1} of ${sample.steps.length}</small><h3 data-curr-heading tabindex="-1">${q.ask}</h3><div class="course-actions curr-options">${shuffle(q.options.map((_,i)=>i)).map(i=>`<button type="button" data-curr-option="${i}" ${solved||attempts.includes(i)?'disabled':''}>${q.options[i]}</button>`).join('')}</div><p role="status" data-curr-feedback></p><button data-curr-advance ${solved?'':'hidden'}>${index===sample.steps.length-1?'Finish preparation':'Continue'}</button>`}${station.figure?`<p><a class="course-link" href="#ap2-lesson-${section}/figures/${station.figure}">OpenStax Figure ${station.figure}</a></p>`:''}${index||attempts.length?'<button type="button" data-curr-again>Start this preparation over</button>':''}</section>`;
     if(focus)host.querySelector('[data-curr-heading]').focus({preventScroll:true});
     const select=host.querySelector('[data-curr-case]');
-    if(select)select.onchange=()=>{current=Number(select.value);draw(true);};
+    if(select)select.onchange=()=>{progress.select(Number(select.value));draw(true);};
+    const again=host.querySelector('[data-curr-again]');
+    if(again)again.onclick=()=>{progress.reset();draw(true);};
     if(complete){
       const advance=host.querySelector('[data-curr-next-case]');
-      if(advance)advance.onclick=()=>{current=next;draw(true);};
-      host.querySelector('[data-curr-again]').onclick=()=>{runs[current]={answers:[],order:[],tried:new Set()};draw(true);};
+      if(advance)advance.onclick=()=>{progress.select(next);draw(true);};
       return;
     }
     const buttons=host.querySelectorAll('[data-curr-option]'),advance=host.querySelector('[data-curr-advance]'),feedback=host.querySelector('[data-curr-feedback]');
+    const hint=i=>circulationHint(section,current,index,q.options[i]);
+    if(solved)feedback.textContent='Correct. '+q.why;
+    else if(attempts.length)feedback.textContent=hint(attempts.at(-1));
     for(const button of buttons)button.onclick=()=>{
-      const i=Number(button.dataset.currOption),correct=run.order[i]===q.right;
-      if(!correct){run.tried.add(i);button.disabled=true;feedback.textContent='Try again. '+(sample.waves?'Compare the deflections and their timing.':'Follow the starting conditions in this preparation.');return;}
+      const i=Number(button.dataset.currOption);
+      progress.answer(index,i);
+      if(i!==0){button.disabled=true;feedback.textContent=hint(i);return;}
       for(const b of buttons)b.disabled=true;
-      run.answers.push(q.right);run.tried.clear();run.order=[];
-      if(section==='18.5')host.querySelector('.curr-plot').outerHTML=branchMap(current,run.answers);
+      if(section==='18.5')host.querySelector('.curr-plot').outerHTML=branchMap(current,[...trailAnswers,q.right]);
       if(section==='20.1')host.querySelector('.curr-plot').outerHTML=capillaryBed(current,true);
       feedback.textContent='Correct. '+q.why;advance.hidden=false;advance.focus({preventScroll:true});
     };
-    advance.onclick=()=>draw(true);
+    advance.onclick=()=>{progress.advance(index+1);draw(true);};
   }
   draw();
 }

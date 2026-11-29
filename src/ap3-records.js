@@ -1,9 +1,18 @@
 import {validatedBackup} from './ap3-backup.js';
+import {mergeCaseProgress,validCaseProgress} from './ap3-lab-progress.js';
 export const springPrefix='osteon-ap3-v1:';
 const prefix=springPrefix;
 const idPattern=/^[a-z0-9-]{1,70}$/i;
 const pass=status=>status==='correct'||status==='spelling';
 export {pass};
+export function springRecordToRestore(key,current,incoming){
+  if(key.startsWith('labcase:')){
+    if(!validCaseProgress(key,current))return incoming;
+    const combined=mergeCaseProgress(current,incoming);
+    return JSON.stringify(combined)!==JSON.stringify(current)?combined:null;
+  }
+  return shouldRestoreCourseRecord(key,current,incoming)?incoming:null;
+}
 export function shouldRestoreCourseRecord(key,current,value){
   if(!current)return true;
   if(key.startsWith('mechanism:'))return value.at<current.at;
@@ -56,9 +65,8 @@ export function springStore(storage,warn=()=>{}){
     const entries=validatedBackup(file);let merged=0;
     for(const [key,value] of entries){
       const current=read(key);
-      if(shouldRestoreCourseRecord(key,current,value)){
-        write(key,value);merged++;
-      }
+      const mergedValue=springRecordToRestore(key,current,value);
+      if(mergedValue){write(key,mergedValue);merged++;}
     }
     return merged;
   }
