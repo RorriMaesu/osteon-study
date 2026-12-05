@@ -40,7 +40,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
     if(notice){notice.hidden=false;notice.textContent=message+' Use My progress to download a backup before closing this tab.';}
   });
   const link=(route,label,primary=false)=>`<a class="course-link${primary?' course-primary':''}" href="#${e(route)}">${e(label)}</a>`;
-  const scopeNav=()=>`<nav class="ap2-nav" aria-label="A&P II workspace">${link('course-2','Chapters')}${link('ap2-practicals','Model & slide lab')}${link('ap2-exams','Exams & results')}${link('ap2-progress','My progress')}</nav>`;
+  const scopeNav=()=>`<nav class="ap2-nav" aria-label="A&P II workspace">${link('course-2','Chapters')}${link('ap2-practicals','Model & slide lab')}${link('neuron','3D Neuron Studio')}${link('ap2-exams','Exams & results')}${link('ap2-progress','My progress')}</nav>`;
   const page=(body)=>{root.innerHTML=`<div class="course-page ap2-page">${scopeNav()}<p data-storage-notice role="status" ${store.volatile?'':'hidden'}>This tab is keeping your work in memory. Download a backup from My progress before closing it.</p>${body}</div>`;root.scrollTop=0;};
   const hero=(kicker,title,description='')=>`<header class="course-hero"><div class="eyebrow">${e(kicker)}</div><h1 tabindex="-1">${e(title)}</h1>${description?'<p>'+e(description)+'</p>':''}</header>`;
   const mocks=createTermMocks({course:'ap2',root,page,hero,link,e,store,sections:sectionById,scopes:winterScopes,makeForm:makeWinterMock,toast});
@@ -60,7 +60,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
   function home() {
     const data=store.read();
     page(hero('STUDY STUDIO · CHAPTERS 12–20','Anatomy & Physiology II','Follow a signal from a neuron to an organ, then follow blood from the heart to the tissues.')+
-      `<div class="course-actions">${resume(data)} ${link('ap2-search','Search lessons')} ${link('atlas','Shared 3D Atlas')}</div><div class="ap2-unit-grid">${units.map(unit=>`<article class="course-card"><h2>${e(unit.title)}</h2><div class="ap2-chapter-list">${chapters.filter(ch=>unit.chapters.includes(ch.id)).map(ch=>`<a href="#ap2-chapter-${ch.id}"><b>${ch.id}</b><span>${e(ch.title)}<small>${chapterComplete(ch,data)} of ${ch.sections.length} sections studied</small></span><span aria-hidden="true">→</span></a>`).join('')}</div></article>`).join('')}</div>`);
+      `<div class="course-actions">${resume(data)} ${link('neuron','3D Neuron Studio ↗',true)} ${link('ap2-search','Search lessons')} ${link('atlas','Shared 3D Atlas')}</div><div class="ap2-unit-grid">${units.map(unit=>`<article class="course-card"><h2>${e(unit.title)}</h2><div class="ap2-chapter-list">${chapters.filter(ch=>unit.chapters.includes(ch.id)).map(ch=>`<a href="#ap2-chapter-${ch.id}"><b>${ch.id}</b><span>${e(ch.title)}<small>${chapterComplete(ch,data)} of ${ch.sections.length} sections studied</small></span><span aria-hidden="true">→</span></a>`).join('')}</div></article>`).join('')}</div>`);
     setLearningContext({course:'ap2',type:'study',label:'A&P II · Chapters 12–20',text:chapters.map(c=>c.title).join(', ')});
   }
   function practicals(){
@@ -85,7 +85,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
     }
     const groupCard=([title,items])=>'<article class="course-card"><h2>'+e(title)+'</h2><div class="ap2-chapter-list">'+items.map(([id,name,goal,station])=>`<a href="#ap2-lesson-${id}/activity${station?'/'+station:''}"><b>${id}</b><span>${e(name)}${goal?'<small>'+e(goal)+'</small>':''}</span><span aria-hidden="true">→</span></a>`).join('')+'</div></article>';
     page(hero('A&P II · PRACTICALS','Model & slide lab','Choose a specimen or browse the activities in a textbook chapter.')+
-      '<div class="course-actions">'+link('ap2-body','Explore the body systems together',true)+link('ap2-structures','Find a structure')+link('ap2-spotter','Scored 3D practical')+
+      '<div class="course-actions">'+link('ap2-body','Explore the body systems together',true)+link('neuron','3D Neuron Studio ↗')+link('ap2-structures','Find a structure')+link('ap2-spotter','Scored 3D practical')+
       '<label>Browse <select data-lab-chapter><option value="">Featured practicals</option>'+
       chapters.map(c=>`<option value="${c.id}">Chapter ${c.id} · ${e(c.title)}</option>`).join('')+
       '</select></label></div><div class="ap2-unit-grid" data-practical-list></div>');
@@ -119,7 +119,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
   const featuredOrgan={12:['peripheral-nerve','Watch a nerve impulse'],13:['ventricles','Trace cerebrospinal fluid'],14:['eye','Watch the lens focus'],15:['lacrimal','Follow tears through the lacrimal system'],16:['cranial-nerves','Trace the pupillary light reflex'],17:['thyroid','Watch thyroid hormone release'],18:['formed-elements','Follow oxygen on a red cell'],19:['heart','Watch a heartbeat'],20:['artery','Watch arterial caliber change']};
   function chapter(ch){
     const data=store.read();
-    page(hero('A&P II · CHAPTER '+ch.id,ch.title,ch.summary)+`<div class="course-actions">${link('ap2-lesson-'+(ch.sections.find(x=>!data.studied[x.id])||ch.sections[0]).id,'Continue chapter',true)}${link('ap2-structures/chapter-'+ch.id,'Interactive 3D models')}${link('organs/'+featuredOrgan[ch.id][0],featuredOrgan[ch.id][1])}${link('ap2-exams/'+ch.id,'Chapter exam')}${link('ap2-writing-'+ch.id,'Written reasoning')}</div>
+    page(hero('A&P II · CHAPTER '+ch.id,ch.title,ch.summary)+`<div class="course-actions">${link('ap2-lesson-'+(ch.sections.find(x=>!data.studied[x.id])||ch.sections[0]).id,'Continue chapter',true)}${ch.id===12?link('neuron','3D Neuron Studio ↗',true):''}${link('ap2-structures/chapter-'+ch.id,'Interactive 3D models')}${link('organs/'+featuredOrgan[ch.id][0],featuredOrgan[ch.id][1])}${link('ap2-exams/'+ch.id,'Chapter exam')}${link('ap2-writing-'+ch.id,'Written reasoning')}</div>
     <section class="course-card"><h2>Lessons</h2><div class="ap2-chapter-list">${ch.sections.map(s=>`<a href="#ap2-lesson-${s.id}"><b>${s.id}</b><span>${e(s.title)}<small>${e(s.objectives[0])}</small></span><span>${data.studied[s.id]?'Studied':'→'}</span></a>`).join('')}</div></section>`);
     setLearningContext({course:'ap2',type:'study',label:ch.title,reference:ch.sections[0].id,text:ch.summary});
   }

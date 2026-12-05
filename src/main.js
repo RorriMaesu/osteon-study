@@ -1,5 +1,6 @@
 import {attachOrganLayer} from './atlas-organ-layer.js';
 import {initOrganAtlas} from './organ-atlas.js';
+import {initNeuronStudio} from './neuron-studio.js';
 import {initAP3} from './ap3-study.js';
 import {initAP2} from './ap2-study.js';
 import {initCourseHome,selectedCourse} from './course-home.js';
@@ -49,8 +50,8 @@ export function toast(s){$('#toast').textContent=s;$('#toast').hidden=false;clea
 export function dialog(html){$('#dialog-content').innerHTML=html;$('#info-dialog').showModal();}
 $('#close-dialog').onclick=()=>$('#info-dialog').close();
 $('#info-dialog').addEventListener('click',e=>{if(e.target===$('#info-dialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
-const appViews=['atlas','study','practice','progress','motion','courses','organs'];
-let courseHome,organAtlas;
+const appViews=['atlas','study','practice','progress','motion','courses','organs','neuron'];
+let courseHome,organAtlas,neuronStudio;
 let currentRoute,restoringRoute=false;
 export function setView(view,{route,historyMode='push'}={}){if(!appViews.includes(view))view='atlas';route||=view;const from=currentRoute;currentRoute=route;$$('.view').forEach(e=>e.classList.toggle('active',e.id===view+'-view'));$$('[data-view]').forEach(e=>{e.classList.toggle('active',e.dataset.view===view);e.setAttribute('aria-current',e.dataset.view===view?'page':'false');});if(location.hash!=='#'+route){if(historyMode==='replace')history.replaceState(null,'','#'+route);else if(historyMode==='push'){if(restoringRoute)history.replaceState(history.state,'','#'+route);else history.pushState({osteonFrom:from},'','#'+route);}}if(view==='atlas'){
  viewer?.resize();
@@ -68,6 +69,7 @@ function showHistoryRoute(initial=false){
  try{
   if(route==='courses'||route==='course-1'||route==='course-2'||route==='course-3'||/^ap[23]-/.test(route))courseHome.open(route);
   else if(route==='organs'||route.startsWith('organs/')){const from=currentRoute;setView('organs',{route,historyMode:initial?'replace':'none'});organAtlas.open(route,from);}
+  else if(route==='neuron'||route.startsWith('neuron/')){const from=currentRoute;setView('neuron',{route,historyMode:initial?'replace':'none'});neuronStudio.open(route,from);}
   else if(exam4ReportId)document.dispatchEvent(new CustomEvent('exam4results',{detail:{id:exam4ReportId}}));
   else if(mockReportId)document.dispatchEvent(new CustomEvent('exam3results',{detail:{id:mockReportId}}));
   else if(Object.hasOwn(routeEvents,route))document.dispatchEvent(new Event(routeEvents[route]));
@@ -87,7 +89,7 @@ function openPracticeHome(historyMode='push'){
  setView('practice',{historyMode});
  document.dispatchEvent(new Event('practicehome'));
 }
-$$('[data-view]').forEach(b=>b.onclick=()=>{const view=b.dataset.view;const term=selectedCourse();if(term!=='1'&&['study','practice','progress'].includes(view)){courseHome.open({study:'course-'+term,practice:'ap'+term+'-exams',progress:'ap'+term+'-progress'}[view]);return;}if(view==='study')document.dispatchEvent(new Event('studyhome'));else if(view==='practice')openPracticeHome();else setView(view);const heading=$('#'+b.dataset.view+'-view h1');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}});$('.brand').onclick=e=>{e.preventDefault();courseHome.open('courses');};
+$$('[data-view]').forEach(b=>b.onclick=()=>{const view=b.dataset.view;if(view==='neuron'){const from=currentRoute;setView('neuron',{route:'neuron'});neuronStudio.open('neuron',from);return;}const term=selectedCourse();if(term!=='1'&&['study','practice','progress'].includes(view)){courseHome.open({study:'course-'+term,practice:'ap'+term+'-exams',progress:'ap'+term+'-progress'}[view]);return;}if(view==='study')document.dispatchEvent(new Event('studyhome'));else if(view==='practice')openPracticeHome();else setView(view);const heading=$('#'+b.dataset.view+'-view h1');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}});$('.brand').onclick=e=>{e.preventDefault();courseHome.open('courses');};
 let selectionEpoch=0;
 export const viewer=new AnatomyViewer($('#viewer'),m=>{
  selectionEpoch++;
@@ -360,6 +362,7 @@ organAtlas=initOrganAtlas($('#organs-view'),route=>{
   currentRoute=route;
   history.replaceState(history.state,'','#'+route);
 });
+neuronStudio=initNeuronStudio($('#neuron-view'));
 initAP3({root:document.querySelector('#courses-view'),escape,toast});
 initAP2({root:document.querySelector('#courses-view'),escape,toast,dialog});
 showHistoryRoute(true);

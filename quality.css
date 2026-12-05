@@ -111,8 +111,8 @@
 .atlas-label-pages[hidden]{display:none}
 
 @media(max-width:999px){
- .main-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
- .main-nav button,.atlas-pane-tabs button{min-width:0;padding-inline:4px;line-height:1.25}
+ .main-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+ .main-nav button,.atlas-pane-tabs button{min-width:0;padding-inline:3px;line-height:1.2}
 
  .atlas-intro-actions>button{min-width:0;justify-content:center}
 
@@ -439,7 +439,7 @@ body:has(#study-view.active)>main{min-height:0;overflow:hidden}
  body:has(#study-view.active) .topbar{height:auto;padding:3px 7px;position:static;flex-wrap:nowrap;gap:4px}
  body:has(#study-view.active) .topbar>:is(.brand,#tutor-launch,#help-btn){display:none}
  body:has(#study-view.active) .topbar .main-nav{order:0;flex:1;justify-content:space-between;gap:0}
- body:has(#study-view.active) .topbar .main-nav button{min-height:38px;font-size:11px;padding:4px 7px}
+ body:has(#study-view.active) .topbar .main-nav button{min-height:38px;font-size:11px;padding:4px}
  body:has(#study-view.active) .study-mobile-menu{display:block;min-height:35px;max-width:57px;padding:2px;font-size:10px}
  @media(max-width:360px){body:has(#study-view.active) .topbar .main-nav button{font-size:10px;padding-inline:3px}}
  body:has(#study-view.active)>main{padding:0 6px}

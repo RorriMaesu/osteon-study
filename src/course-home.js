@@ -60,6 +60,7 @@ export function initCourseHome({setView, escape}) {
       const tab=document.querySelector('.main-nav [data-view="atlas"]');
       tab.classList.add('active');tab.setAttribute('aria-current','page');return;
     }
+    if(view==='neuron')return;
     if (view === 'atlas' || view === 'motion') {
       let ret = ''; try { ret = sessionStorage.getItem(returnKey) || ''; } catch {}
       back.hidden = !(lessonRoute.exec(ret)?.[1]===selected || selected==='3' && isSpringStation(ret));

@@ -87,6 +87,7 @@ const bodySections={pineal:'17.7',pituitary:'17.3',hypothalamus:'17.3',thymus:'1
 const layerSections={heart:'19.1',arteries:'20.5',cns:'13.2',gut:'17.10',skin:'17.10'};
 export function structureIndex(){
   return [
+    {title:'3D Neuron Studio · complete signal & synapse animation',kind:'Interactive animation studio',terms:'neuron studio action potential depolarization repolarization refractory period saltatory conduction myelin nodes of Ranvier chemical synapse exocytosis ion channels',section:'12.4',route:'neuron'},
     ...Object.entries(bodyStructures).map(([id,[layer,title,terms]])=>({title,kind:'On the body',terms,section:bodySections[id]||layerSections[layer]||'17.1',route:'ap2-body/'+id})),
     ...specimens,
     ...figures.map(f=>({title:f.title,kind:figureKind(f),terms:f.alt,section:f.section,route:'ap2-lesson-'+f.section+'/figures/'+f.figure}))
@@ -105,7 +106,7 @@ export function openStructureIndex({root,page,hero,link,e,state}){
   function filter(){
     state.query=field.value;state.kind=kind.value;state.chapter=chapter.value;
     root.querySelector('[data-index-chapter-link]').innerHTML=chapter.value?link('ap2-chapter-'+chapter.value,'← Chapter '+chapter.value):'';
-    const {items:list,suggestion}=find(field.value,row=>(!chapter.value||row.section.split('.')[0]===chapter.value)&&(!kind.value||(kind.value==='3d'?row.kind==='On the body'||row.kind.includes('3D'):row.kind===kind.value)));
+    const {items:list,suggestion}=find(field.value,row=>(!chapter.value||row.section.split('.')[0]===chapter.value)&&(!kind.value||(kind.value==='3d'?row.kind==='On the body'||row.kind.includes('3D')||row.kind==='Interactive animation studio':row.kind===kind.value)));
     root.querySelector('[data-index-count]').textContent=list.length?(suggestion?'Closest spelling “'+suggestion+'” · ':'')+list.length+' matching views':'No matching views. Try a broader term or change the view type.';
     root.querySelector('[data-index-links]').innerHTML=list.map(row=>'<a class="course-link" href="#'+e(row.route)+'"><strong>'+e(row.title)+'</strong><small>'+e(row.kind)+' · §'+e(row.section)+'</small></a>').join('');
   }
