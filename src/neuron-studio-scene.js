@@ -309,6 +309,13 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       if (obj.userData.enzyme_sites) extras.enzymeSites = chunkVec3(obj.userData.enzyme_sites);
       if (obj.userData.eaat_sites) extras.eaatSites = chunkVec3(obj.userData.eaat_sites);
       if (obj.userData.synaptotagmin_sites) extras.synaptotagminSites = chunkVec3(obj.userData.synaptotagmin_sites);
+      if (typeof obj.userData.pump_x === 'number') extras.pumpX = obj.userData.pump_x;
+      if (obj.userData.atp_pocket) extras.atpPocket = new THREE.Vector3(...obj.userData.atp_pocket);
+      if (typeof obj.userData.pore_x === 'number') {
+        if (obj.name === 'K_leak_channel') extras.kLeakX = obj.userData.pore_x;
+        else if (obj.name === 'Voltage_gated_Na_channel') extras.navX = obj.userData.pore_x;
+        else if (obj.name === 'Voltage_gated_K_channel') extras.kvX = obj.userData.pore_x;
+      }
       if (obj.userData.receptor_site) {
         extras.receptorSites ||= [];
         extras.receptorSites.push(new THREE.Vector3(...obj.userData.receptor_site));
@@ -533,7 +540,18 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       cellPool.pulse.mesh.visible = true;
       cellPool.vesicle.mesh.visible = true;
 
-      // Update topological membrane wave shader uniforms (uv1.x in [0, 1])
+      // Update topological membrane wave shader uniforms (uv1.x in [0, 1]) & channel conductance glow
+      const upInputs = meshes.get('Upstream_presynaptic_inputs');
+      const nodalNavMesh = meshes.get('Nodal_ion_channels');
+      const juxtaKvMesh = meshes.get('Juxtaparanodal_K_channels');
+      const setGlow = (mesh, hex, intensity) => {
+        if (!mesh || selectedPart) return;
+        for (const mat of [].concat(mesh.material)) {
+          mat.emissive.set(hex);
+          mat.emissiveIntensity = intensity;
+        }
+      };
+
       if (state.stageIdx === 1) {
         // Dendritic graded potentials sweeping centripetally inward down all branches [0.02 -> 0.29]
         const p = state.local;
@@ -543,6 +561,8 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         waveUniforms.uWaveColor.value.set(cond === 'inhibitory' ? '#5e95ff' : '#ffba49');
         waveUniforms.uHyperStrength.value = 0;
         waveUniforms.uLeakStrength.value = 0;
+        const synPulse = 0.24 + 0.38 * (0.5 + 0.5 * Math.sin(clockSec * 5.0));
+        setGlow(upInputs, cond === 'inhibitory' ? '#5c9bff' : '#ffb44d', synPulse);
       } else if (state.stageIdx === 2) {
         // Summation at soma & AIS [0.26 -> 0.39]
         const p = state.local;
@@ -553,24 +573,44 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         waveUniforms.uHyperStrength.value = 0;
         waveUniforms.uLeakStrength.value = 0;
       } else if (state.stageIdx === 5) {
-        // Saltatory conduction along axon [0.39 -> 0.96]
+        // Saltatory conduction: rapid internodal leap + brief nodal regeneration dwell at Nodes 1-3 [0.39 -> 0.96]
         const p = state.local;
         const maxReach = cond === 'demyelinated' ? 0.34 : cond === 'normal' ? 1.0 : 0.08;
         const clampedP = Math.min(p, maxReach);
-        const wu = 0.39 + 0.57 * clampedP;
+        const saltaP = clampedP + 0.030 * Math.sin(clampedP * Math.PI * 6.0);
+        const wu = 0.39 + 0.57 * saltaP;
         waveUniforms.uWaveU.value = wu;
         waveUniforms.uWaveWidth.value = 0.055;
-        waveUniforms.uWaveStrength.value = cond === 'subthreshold' || cond === 'inhibitory' ? 0 : cond === 'demyelinated' && p > 0.28 ? Math.max(0.15, 1.15 - (p - 0.28) * 3.0) : 1.20;
+        waveUniforms.uWaveStrength.value = cond === 'subthreshold' || cond === 'inhibitory' ? 0 : cond === 'demyelinated' && p > 0.28 ? Math.max(0.15, 1.15 - (p - 0.28) * 3.0) : 1.25;
         waveUniforms.uWaveColor.value.set('#ffcb59');
         waveUniforms.uHyperU.value = wu - 0.10;
         waveUniforms.uHyperStrength.value = cond === 'subthreshold' || cond === 'inhibitory' ? 0 : 0.65;
         waveUniforms.uLeakU.value = 0.57;
         waveUniforms.uLeakStrength.value = cond === 'demyelinated' && p > 0.18 ? 0.95 : 0;
+
+        // Flash nodal Nav and juxtaparanodal Kv channels in synchrony with action potential wavefront
+        let navFlash = 0.22, kvFlash = 0.16;
+        if (state.firesSpike) {
+          for (const nu of [0.555, 0.695, 0.835]) {
+            navFlash = Math.max(navFlash, 0.22 + 0.90 * Math.exp(-((wu - nu) ** 2) / 0.0022));
+            kvFlash = Math.max(kvFlash, 0.18 + 0.72 * Math.exp(-((wu - (nu + 0.06)) ** 2) / 0.0028));
+          }
+          if (cond === 'demyelinated' && p > 0.18) kvFlash = Math.max(kvFlash, 0.68);
+        }
+        setGlow(nodalNavMesh, '#ffcf54', navFlash);
+        setGlow(juxtaKvMesh, '#45e3ff', kvFlash);
       } else {
         waveUniforms.uWaveStrength.value = Math.max(0, (state.vm + 70) / 100) * 0.65;
         waveUniforms.uWaveU.value = state.stageIdx < 3 ? 0.28 : 0.92;
         waveUniforms.uHyperStrength.value = 0;
         waveUniforms.uLeakStrength.value = 0;
+      }
+      if (!selectedPart) {
+        if (state.stageIdx !== 1) setGlow(upInputs, '#000000', 0);
+        if (state.stageIdx !== 5) {
+          setGlow(nodalNavMesh, '#000000', 0);
+          setGlow(juxtaKvMesh, '#000000', 0);
+        }
       }
 
       // Kinesin axonal vesicle transport gliding steadily through semitransparent Axoplasm_core
@@ -665,30 +705,41 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
 
     // 2. MEMBRANE / CHANNEL CUTAWAY SCALE ANIMATION
     if (activeScale === 'membrane') {
+      const extras = scaleExtras.get('membrane') || {};
+      const px = extras.pumpX ?? -0.94;
+      const lx = extras.kLeakX ?? -0.32;
+      const nx = extras.navX ?? 0.30;
+      const kx = extras.kvX ?? 0.94;
+      const atpP = extras.atpPocket || new THREE.Vector3(px + 0.09, -0.38, 0.10);
+
       const mPool = pools.membrane;
       mPool.na.mesh.visible = true;
       mPool.k.mesh.visible = true;
       mPool.atp.mesh.visible = true;
 
-      // Alternating Post-Albers E1 (ICF-open) <-> E2 (ECF-open) Na+/K+ ATPase conformational cycle
+      // Alternating Post-Albers E1 (ICF-open) <-> E2 (ECF-open) Na+/K+ ATPase conformational morph
       const pumpCycle = (clockSec * 0.42) % 1;
       const e2State = 0.5 - 0.5 * Math.cos(pumpCycle * Math.PI * 2);
       const rocker = meshes.get('NaK_pump_rocker');
       if (rocker) {
-        rocker.rotation.z = THREE.MathUtils.lerp(-0.28, 0.34, e2State);
-        rocker.scale.set(1.0, 1.0 + 0.045 * Math.sin(pumpCycle * Math.PI * 2), 1.0);
+        if (rocker.morphTargetInfluences) rocker.morphTargetInfluences[0] = e2State;
+        rocker.rotation.z = THREE.MathUtils.lerp(-0.14, 0.16, e2State);
       }
 
-      // Voltage-gated Nav S6 bundle-crossing activation cuffs + tethered IFMT inactivation plug
+      // Voltage-gated Nav S4 upward slide + S6 iris splay morph + lower S6 collar hinges
+      const navMesh = meshes.get('Voltage_gated_Na_channel');
+      if (navMesh?.morphTargetInfluences) {
+        navMesh.morphTargetInfluences[0] = state.mGate;
+      }
       const navL = meshes.get('Nav_activation_gate_L');
       const navR = meshes.get('Nav_activation_gate_R');
       if (navL) {
-        navL.rotation.z = -0.78 * state.mGate;
-        navL.rotation.y = 0.58 * state.mGate;
+        navL.rotation.z = -0.68 * state.mGate;
+        navL.rotation.y = 0.46 * state.mGate;
       }
       if (navR) {
-        navR.rotation.z = 0.78 * state.mGate;
-        navR.rotation.y = -0.58 * state.mGate;
+        navR.rotation.z = 0.68 * state.mGate;
+        navR.rotation.y = -0.46 * state.mGate;
       }
 
       const navH = meshes.get('Nav_inactivation_gate');
@@ -696,23 +747,26 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         navH.morphTargetInfluences[0] = Math.max(0, Math.min(1, state.hGate + (state.hGate < 0.05 ? 0.025 * Math.sin(clockSec * 3.8) : 0)));
       }
 
-      // Voltage-gated Kv delayed activation cuffs
+      // Voltage-gated Kv S4/S6 iris morph + lower S6 delayed activation collars
+      const kvMesh = meshes.get('Voltage_gated_K_channel');
+      if (kvMesh?.morphTargetInfluences) {
+        kvMesh.morphTargetInfluences[0] = state.nGate;
+      }
       const kvL = meshes.get('Kv_activation_gate_L');
       const kvR = meshes.get('Kv_activation_gate_R');
       if (kvL) {
-        kvL.rotation.z = -0.88 * state.nGate;
-        kvL.rotation.y = 0.45 * state.nGate;
+        kvL.rotation.z = -0.68 * state.nGate;
+        kvL.rotation.y = 0.42 * state.nGate;
       }
       if (kvR) {
-        kvR.rotation.z = 0.88 * state.nGate;
-        kvR.rotation.y = -0.45 * state.nGate;
+        kvR.rotation.z = 0.68 * state.nGate;
+        kvR.rotation.y = -0.42 * state.nGate;
       }
 
-      // Ion populations:
+      // Ion populations with field-accelerated filter transit & bulk radial Brownian motion (no beads-on-a-string)
       let naI = 0, kI = 0, atpI = 0;
-      // Ambient ECF Na+ (top)
       for (let i = 0; i < 24; i++) {
-        const x = -1.55 + ((i * 0.63 + clockSec * 0.14) % 3.1);
+        const x = -1.42 + ((i * 0.61 + clockSec * 0.14) % 2.84);
         const y = 0.56 + 0.24 * Math.sin(i * 1.9 + clockSec * 1.1);
         const z = -0.35 + 0.65 * ((i * 0.37) % 1);
         setIon(mPool.na.mesh, naI++, x, y, z, 0.72);
@@ -734,23 +788,27 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
           ny = THREE.MathUtils.lerp(0.26, 0.58, u);
           ns = (1.0 - u) * 0.95;
         }
-        setIon(mPool.na.mesh, naI++, -1.18 + (i - 1) * 0.036, ny, 0.03 + 0.02 * (i % 2), ns);
+        setIon(mPool.na.mesh, naI++, px + (i - 1) * 0.030, ny, 0.025 + 0.018 * (i % 2), ns);
       }
-      // Massive Na+ influx through Nav (+0.34) when m-gate open & h-gate unblocked!
+      // Massive non-uniform E-field accelerated Na+ influx through Nav when m-gate open & h-gate unblocked
       const naConduct = Math.max(0, state.mGate * (1 - state.hGate * 0.92));
       if (naConduct > 0.08) {
         for (let i = 0; i < 26; i++) {
-          const f = (clockSec * 1.45 + i / 26) % 1;
-          const x = 0.34 + 0.035 * Math.sin(i * 2.3 + f * 6);
-          const y = 0.52 - 1.10 * f;
-          const z = 0.04 * Math.cos(i * 1.7);
-          setIon(mPool.na.mesh, naI++, x, y, z, (0.55 + 0.65 * naConduct) * Math.sin(Math.PI * f));
+          const fRaw = (clockSec * 1.45 + i / 26 + ((i * 13) % 7) * 0.02) % 1;
+          const f = Math.min(1, fRaw + 0.07 * Math.sin(fRaw * Math.PI * 2));
+          const inFilter = Math.exp(-((f - 0.35) ** 2) / 0.04);
+          const radialSpread = (1 - 0.72 * inFilter) * 0.055;
+          const ang = i * 2.39996 + f * 3.5;
+          const x = nx + radialSpread * Math.cos(ang);
+          const y = 0.52 - 1.12 * f;
+          const z = radialSpread * Math.sin(ang);
+          setIon(mPool.na.mesh, naI++, x, y, z, (0.52 + 0.64 * naConduct) * Math.sin(Math.PI * fRaw));
         }
       }
 
       // Ambient ICF K+ (bottom)
       for (let i = 0; i < 24; i++) {
-        const x = -1.55 + ((i * 0.59 - clockSec * 0.12 + 3.1) % 3.1);
+        const x = -1.42 + ((i * 0.57 - clockSec * 0.12 + 2.84) % 2.84);
         const y = -0.58 - 0.22 * Math.cos(i * 2.1 + clockSec);
         const z = -0.35 + 0.65 * ((i * 0.43) % 1);
         setIon(mPool.k.mesh, kI++, x, y, z, 0.72);
@@ -768,31 +826,35 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
           ky = THREE.MathUtils.lerp(0.12, -0.54, u);
           ks = Math.sin((1 - u * 0.8) * Math.PI * 0.5) * 1.0;
         }
-        setIon(mPool.k.mesh, kI++, -1.18 + (i === 0 ? -0.028 : 0.028), ky, -0.02, ks);
+        setIon(mPool.k.mesh, kI++, px + (i === 0 ? -0.026 : 0.026), ky, -0.02, ks);
       }
-      // Steady resting K+ leak outward through K+ leak channel (-0.42)
+      // Steady resting K+ leak outward through K+ leak channel
       for (let i = 0; i < 5; i++) {
         const f = (clockSec * 0.45 + i / 5) % 1;
-        setIon(mPool.k.mesh, kI++, -0.42 + 0.02 * Math.sin(i), -0.42 + 0.88 * f, 0.02, Math.sin(Math.PI * f) * 0.85);
+        setIon(mPool.k.mesh, kI++, lx + 0.018 * Math.sin(i + f * 3), -0.42 + 0.88 * f, 0.02, Math.sin(Math.PI * f) * 0.85);
       }
-      // Vigorous K+ efflux through Kv (+1.14) during repolarization & undershoot
+      // Vigorous E-field accelerated K+ efflux through Kv during repolarization & undershoot
       if (state.nGate > 0.08) {
         for (let i = 0; i < 24; i++) {
-          const f = (clockSec * 1.35 + i / 24) % 1;
-          const x = 1.14 + 0.03 * Math.sin(i * 1.8);
+          const fRaw = (clockSec * 1.35 + i / 24 + ((i * 11) % 5) * 0.025) % 1;
+          const f = Math.min(1, fRaw + 0.07 * Math.sin(fRaw * Math.PI * 2));
+          const inFilter = Math.exp(-((f - 0.65) ** 2) / 0.04);
+          const radialSpread = (1 - 0.70 * inFilter) * 0.052;
+          const ang = i * 2.39996 - f * 3.0;
+          const x = kx + radialSpread * Math.cos(ang);
           const y = -0.50 + 1.08 * f;
-          const z = 0.03 * Math.cos(i * 2.1);
-          setIon(mPool.k.mesh, kI++, x, y, z, (0.55 + 0.65 * state.nGate) * Math.sin(Math.PI * f));
+          const z = radialSpread * Math.sin(ang);
+          setIon(mPool.k.mesh, kI++, x, y, z, (0.52 + 0.64 * state.nGate) * Math.sin(Math.PI * fRaw));
         }
       }
 
-      // ATP phosphorylation at catalytic pocket (-1.06, -0.39, 0.11) & ADP/Pi unbinding
+      // ATP phosphorylation at catalytic pocket & ADP/Pi unbinding
       if (pumpCycle < 0.54) {
         const u = pumpCycle / 0.54;
-        setIon(mPool.atp.mesh, atpI++, -1.06 + 0.02 * Math.sin(u * Math.PI), THREE.MathUtils.lerp(-0.56, -0.37, Math.sin(u * Math.PI)), 0.11, 0.55 + 0.55 * Math.sin(u * Math.PI));
+        setIon(mPool.atp.mesh, atpI++, atpP.x + 0.015 * Math.sin(u * Math.PI), THREE.MathUtils.lerp(atpP.y - 0.18, atpP.y + 0.01, Math.sin(u * Math.PI)), atpP.z, 0.55 + 0.55 * Math.sin(u * Math.PI));
       } else {
         const u = (pumpCycle - 0.54) / 0.46;
-        setIon(mPool.atp.mesh, atpI++, -1.03, THREE.MathUtils.lerp(-0.37, -0.62, u), 0.13, (1 - u) * 0.65);
+        setIon(mPool.atp.mesh, atpI++, atpP.x + 0.02, THREE.MathUtils.lerp(atpP.y + 0.01, atpP.y - 0.24, u), atpP.z + 0.02, (1 - u) * 0.65);
       }
 
       for (let i = naI; i < mPool.na.count; i++) setIon(mPool.na.mesh, i, 0, 0, 0, 0);
@@ -1035,10 +1097,8 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
 
       const x = (tmp.x + 1) * width * 0.5;
       const y = (1 - tmp.y) * height * 0.5;
-      if (!pin.w) {
-        pin.w = pin.tag.offsetWidth || 110;
-        pin.h = pin.tag.offsetHeight || 24;
-      }
+      pin.w = pin.tag.offsetWidth || pin.w || 160;
+      pin.h = pin.tag.offsetHeight || pin.h || 24;
       occupied.push({ l: x - 11, t: y - 11, r: x + 11, b: y + 11 });
       pendingPins.push({ pin, x, y, w: pin.w, h: pin.h });
     }

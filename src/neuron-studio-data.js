@@ -79,7 +79,7 @@ export const STUDIO_STAGES = [
     summary: 'At −55 mV, voltage-gated Na⁺ activation gates (m-gates) twist open and Na⁺ surges inward down its electrochemical gradient.',
     mechanism: 'S1–S4 voltage-sensing helices shift outward, widening the S6 helical bundle-crossing m-gate. Rapid Na⁺ influx further depolarizes the bilayer, recruiting neighboring Nav channels in positive feedback until Vm overshoots 0 mV toward +30 mV.',
     ions: 'Massive rapid Na⁺ influx through open Nav selectivity pores',
-    camera: { pos: [0.46, 0.34, 2.22], target: [0.44, -0.02, 0.0] },
+    camera: { pos: [0.22, 0.30, 2.38], target: [0.20, -0.04, 0.0] },
     focusParts: ['Voltage_gated_Na_channel', 'Nav_activation_gate_L', 'Nav_activation_gate_R', 'Nav_inactivation_gate'],
     pinParts: ['Voltage_gated_Na_channel', 'Nav_activation_gate_L', 'Nav_inactivation_gate', 'Voltage_gated_K_channel']
   },
@@ -91,14 +91,14 @@ export const STUDIO_STAGES = [
     previewAt: 0.525,
     scale: 'membrane',
     section: '12.4',
-    title: 'Repolarization, Undershoot & Refractory Periods',
+    title: 'Repolarization, Undershoot & Gradient Reset',
     shortTitle: 'Repolarization',
-    summary: 'The Nav inactivation gate plugs the intracellular pore while delayed voltage-gated K⁺ channels open for K⁺ efflux and repolarization.',
-    mechanism: 'Near +30 mV, the cytoplasmic Domain III–IV IFMT h-gate ball docks cleanly into the inner Nav vestibule (absolute refractory period, ensuring one-way propagation). Meanwhile, delayed Kv channels open, driving K⁺ outward to −80 mV (afterhyperpolarization / relative refractory period).',
-    ions: 'Nav h-gate plugs pore · Kv opens for brisk K⁺ efflux',
-    camera: { pos: [0.76, 0.28, 2.28], target: [0.74, -0.06, 0.0] },
-    focusParts: ['Nav_inactivation_gate', 'Voltage_gated_K_channel', 'Kv_activation_gate_L', 'Kv_activation_gate_R'],
-    pinParts: ['Nav_inactivation_gate', 'Voltage_gated_K_channel', 'Kv_activation_gate_L', 'Na_K_ATPase_pump']
+    summary: 'The Nav inactivation gate plugs the intracellular pore while delayed Kv channels drive K⁺ efflux and the Na⁺/K⁺ ATPase restores resting gradients.',
+    mechanism: 'Near +30 mV, the Domain III–IV IFMT h-gate peptide docks into the splayed inner Nav vestibule (absolute refractory period). Delayed Kv S4/S6 gates open for brisk K⁺ efflux to −80 mV while E1/E2 Na⁺/K⁺ ATPase cycles restore resting ion gradients.',
+    ions: 'Nav h-gate plugs pore · Kv K⁺ efflux · E1/E2 pump resets gradient',
+    camera: { pos: [0.04, 0.34, 2.86], target: [0.00, -0.06, 0.0] },
+    focusParts: ['Nav_inactivation_gate', 'Voltage_gated_K_channel', 'Kv_activation_gate_L', 'Kv_activation_gate_R', 'Na_K_ATPase_pump'],
+    pinParts: ['Na_K_ATPase_pump', 'Nav_inactivation_gate', 'Voltage_gated_K_channel', 'Kv_activation_gate_L']
   },
   {
     id: 'saltatory-conduction',
@@ -255,7 +255,7 @@ export function sampleElectrophysiology(t, condition = 'normal') {
   if (condition === 'inhibitory') {
     const somaIpsp = -6.5 * smoothstep(0.10, 0.22, u) * (1 - smoothstep(0.42, 0.62, u));
     const synGabaCa = smoothstep(0.75, 0.79, u) * (1 - smoothstep(0.84, 0.89, u));
-    const synGabaFuse = smoothstep(0.795, 0.845, u) * (1 - smoothstep(0.955, 0.995, u) * 0.7);
+    const synGabaFuse = smoothstep(0.795, 0.845, u) * (1 - smoothstep(0.950, 0.995, u) * 0.96);
     const synClOpen = 0.85 * smoothstep(0.875, 0.915, u) * (1 - smoothstep(0.96, 1.0, u));
     const postIpsp = -6.5 * gauss(u, 0.928, 0.030) * smoothstep(0.870, 0.895, u);
     vm = -70 + somaIpsp + postIpsp;
@@ -317,7 +317,7 @@ export function sampleElectrophysiology(t, condition = 'normal') {
   const reachesTerminal = condition === 'normal';
   terminalVoltage = reachesTerminal ? -70 + 94 * gauss(u, 0.772, 0.022) : -70;
   gCa = reachesTerminal ? smoothstep(0.75, 0.788, u) * (1 - smoothstep(0.84, 0.885, u)) : 0;
-  vesicleFusion = reachesTerminal ? smoothstep(0.798, 0.848, u) * (1 - smoothstep(0.955, 0.995, u) * 0.7) : 0;
+  vesicleFusion = reachesTerminal ? smoothstep(0.798, 0.848, u) * (1 - smoothstep(0.950, 0.995, u) * 0.96) : 0;
   receptorOpen = reachesTerminal ? smoothstep(0.882, 0.918, u) * (1 - smoothstep(0.96, 1.0, u)) : 0;
 
   return {

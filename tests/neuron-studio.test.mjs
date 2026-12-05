@@ -161,8 +161,17 @@ test('all three Blender 4.5 neuron studio GLBs load with valid geometry, morph t
   const nucleusCenter = new Box3().setFromObject(cell.get('Nucleus')).getCenter(new Vector3());
   assert.ok(somaBox.containsPoint(nucleusCenter), 'Nucleus lies inside Soma cutaway');
 
-  // Verify morph targets & dual morph-tracking anchors on Nav h-gate, fusing vesicle, and receptors
+  // Verify morph targets & dual morph-tracking anchors on Nav/Kv VSD-iris, Pump E2, Nav h-gate, fusing vesicle, and receptors
   const mem = loaded.get('membrane').meshes;
+  const navCh = mem.get('Voltage_gated_Na_channel');
+  const kvCh = mem.get('Voltage_gated_K_channel');
+  const pumpRocker = mem.get('NaK_pump_rocker');
+  const pumpBody = mem.get('Na_K_ATPase_pump');
+  assert.ok(navCh.morphTargetDictionary?.Activate !== undefined, 'Nav channel has S4/S6 Activate morph');
+  assert.ok(kvCh.morphTargetDictionary?.Activate !== undefined, 'Kv channel has S4/S6 Activate morph');
+  assert.ok(pumpRocker.morphTargetDictionary?.E2_Outward !== undefined, 'Pump rocker has E2_Outward conformational morph');
+  assert.ok(typeof pumpBody.userData.pump_x === 'number' && pumpBody.userData.atp_pocket?.length === 3, 'Pump exports dynamic site coords');
+  assert.ok(Math.abs(pumpBody.userData.pump_x - STUDIO_STAGES[4].camera.target[0]) < 1.35, 'Stage 5 camera keeps Na+/K+ ATPase pump visible inside viewport');
   const hGate = mem.get('Nav_inactivation_gate');
   assert.ok(hGate.morphTargetDictionary?.Inactivate !== undefined, 'Nav h-gate has Inactivate morph');
   assert.equal(hGate.userData.pin_anchor_morph?.length, 3, 'Nav h-gate exports morph-pose pin_anchor_morph');
@@ -220,6 +229,7 @@ test('electrophysiology curves are C1 smooth, obey threshold, refractory gating,
   assert.ok(post.receptorOpen > 0.5);
   assert.equal(post.isPostsynaptic, true);
   assert.ok(post.vm > -62, `Expected Stage 8 postsynaptic EPSP above -62 mV, got ${post.vm}`);
+  assert.ok(sampleElectrophysiology(0.995, 'normal').vesicleFusion < 0.15, 'Fusing vesicle pinches/recovers seamlessly by loop end');
 
   // Demyelinated block: Node 1 spikes, Node 2 fails below threshold, synapse stays quiet
   const demyelNode1 = sampleElectrophysiology(0.65, 'demyelinated');
