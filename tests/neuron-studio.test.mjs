@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { Box3, Vector3 } from 'three';
+import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
+import { Box3, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   STUDIO_CONDITIONS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
@@ -11,9 +14,86 @@ import { structureIndex } from '../src/ap2-model-index.js';
 import { renderNeuralRegion } from '../src/ap2-neural-regions.js';
 import { renderConduction } from '../src/ap2-conduction.js';
 
+let dracoLibPromise;
+async function getDraco() {
+  if (!dracoLibPromise) {
+    const code = readFileSync(new URL('../vendor/draco/draco_decoder.js', import.meta.url), 'utf8');
+    const env = { module: { exports: {} }, exports: {}, require: createRequire(import.meta.url), process, console, setTimeout, clearTimeout, __dirname: '.' };
+    runInNewContext(code, env);
+    dracoLibPromise = env.module.exports({});
+  }
+  return dracoLibPromise;
+}
+
+async function createNodeDracoLoader() {
+  const draco = await getDraco();
+  return {
+    preload() { return this; },
+    decodeDracoFile(buf, cb, attributeIDs, attributeTypes) {
+      const decoder = new draco.Decoder();
+      const g = new BufferGeometry();
+      const raw = new draco.Mesh();
+      const st = decoder.DecodeArrayToMesh(new Int8Array(buf), buf.byteLength, raw);
+      if (!st.ok()) throw new Error(st.error_msg());
+      const numPts = raw.num_points();
+      for (const [name, id] of Object.entries(attributeIDs)) {
+        const attr = decoder.GetAttributeByUniqueId(raw, id);
+        const comp = attr.num_components();
+        const typeName = attributeTypes?.[name];
+        let arr, normalized = false;
+        if (typeName === 'Uint16Array') {
+          const d = new draco.DracoUInt16Array();
+          decoder.GetAttributeUInt16ForAllPoints(raw, attr, d);
+          arr = new Uint16Array(numPts * comp);
+          for (let i = 0; i < arr.length; i++) arr[i] = d.GetValue(i);
+          draco.destroy(d);
+          normalized = name === 'COLOR_0';
+        } else if (typeName === 'Uint8Array') {
+          const d = new draco.DracoUInt8Array();
+          decoder.GetAttributeUInt8ForAllPoints(raw, attr, d);
+          arr = new Uint8Array(numPts * comp);
+          for (let i = 0; i < arr.length; i++) arr[i] = d.GetValue(i);
+          draco.destroy(d);
+          normalized = name === 'COLOR_0';
+        } else {
+          const d = new draco.DracoFloat32Array();
+          decoder.GetAttributeFloatForAllPoints(raw, attr, d);
+          arr = new Float32Array(numPts * comp);
+          for (let i = 0; i < arr.length; i++) arr[i] = d.GetValue(i);
+          draco.destroy(d);
+        }
+        const threeName = name === 'POSITION' ? 'position'
+          : name === 'NORMAL' ? 'normal'
+          : name === 'COLOR_0' ? 'color'
+          : name === 'TEXCOORD_0' ? 'uv'
+          : name.startsWith('TEXCOORD_') ? 'uv' + name.slice(9)
+          : name;
+        g.setAttribute(threeName, new BufferAttribute(arr, comp, normalized));
+      }
+      const idx = new Uint32Array(raw.num_faces() * 3);
+      const face = new draco.DracoInt32Array();
+      for (let i = 0; i < raw.num_faces(); i++) {
+        decoder.GetFaceFromMesh(raw, i, face);
+        idx[i * 3] = face.GetValue(0);
+        idx[i * 3 + 1] = face.GetValue(1);
+        idx[i * 3 + 2] = face.GetValue(2);
+      }
+      g.setIndex(new BufferAttribute(idx, 1));
+      draco.destroy(face);
+      draco.destroy(raw);
+      draco.destroy(decoder);
+      cb(g);
+    }
+  };
+}
+
 async function loadStudioGlb(asset) {
+  if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
   const bytes = await readFile(new URL('../' + asset, import.meta.url));
-  const { scene } = await new GLTFLoader().parseAsync(
+  const jsonLen = bytes.readUInt32LE(12);
+  const gltfJson = JSON.parse(bytes.toString('utf8', 20, 20 + jsonLen));
+  const loader = new GLTFLoader().setDRACOLoader(await createNodeDracoLoader());
+  const { scene } = await loader.parseAsync(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     ''
   );
@@ -22,7 +102,7 @@ async function loadStudioGlb(asset) {
   scene.traverse(obj => {
     if (obj.isMesh) meshes.set(obj.name, obj);
   });
-  return { scene, meshes };
+  return { scene, meshes, gltfJson };
 }
 
 test('all three Blender 4.5 neuron studio GLBs load with valid geometry, morph targets, and full part mapping', async () => {
@@ -30,8 +110,11 @@ test('all three Blender 4.5 neuron studio GLBs load with valid geometry, morph t
   for (const scale of STUDIO_SCALES) {
     const res = await loadStudioGlb(scale.asset);
     assert.ok(res.meshes.size >= 12, `${scale.id} should contain detailed multi-part geometry`);
+    assert.ok((res.gltfJson.images || []).length >= 6, `${scale.id} must embed packed PBR normal & roughness maps`);
     for (const [name, mesh] of res.meshes) {
       assert.ok(STUDIO_PARTS[name], `Missing STUDIO_PARTS entry for ${name}`);
+      assert.ok(mesh.geometry.getAttribute('uv'), `${name} must include TEXCOORD_0 UV map`);
+      assert.ok(mesh.userData.pin_anchor?.length === 3, `${name} must export explicit pin_anchor`);
       const box = new Box3().setFromObject(mesh);
       const size = box.getSize(new Vector3());
       assert.ok(size.length() > 0 && Number.isFinite(size.length()), `${name} must have finite positive bounds`);
@@ -52,28 +135,67 @@ test('all three Blender 4.5 neuron studio GLBs load with valid geometry, morph t
     }
   }
 
-  // Verify cell axon centerline, nodes, and soma/nucleus containment
+  // Verify surface-anchored pins across ALL meshes (zero floating cutaway labels)
+  const tmpV = new Vector3();
+  for (const [scaleId, res] of loaded) {
+    for (const [name, mesh] of res.meshes) {
+      const posAttr = mesh.geometry.getAttribute('position');
+      const anchor = new Vector3(...mesh.userData.pin_anchor);
+      let minDist = Infinity;
+      for (let i = 0; i < posAttr.count; i++) {
+        tmpV.fromBufferAttribute(posAttr, i).applyMatrix4(mesh.matrixWorld);
+        const d = tmpV.distanceTo(anchor);
+        if (d < minDist) minDist = d;
+      }
+      assert.ok(minDist <= 0.045, `${scaleId}/${name} pin_anchor must sit on or within 0.045 of mesh surface (got ${minDist.toFixed(4)})`);
+    }
+  }
+
+  // Verify cell axon centerline, nodes, axoplasm core, juxtaparanodal Kv, and soma/nucleus containment
   const cell = loaded.get('cell').meshes;
   assert.ok(cell.get('Axon_axolemma').userData.axon_path?.length >= 60);
   assert.equal(cell.get('Nodes_of_Ranvier').userData.node_centers?.length, 9);
+  assert.ok(cell.has('Axoplasm_core'), 'Cell includes semitransparent axoplasm core');
+  assert.ok(cell.has('Juxtaparanodal_K_channels'), 'Cell includes juxtaparanodal Kv channels');
   const somaBox = new Box3().setFromObject(cell.get('Cell_body_Soma'));
   const nucleusCenter = new Box3().setFromObject(cell.get('Nucleus')).getCenter(new Vector3());
   assert.ok(somaBox.containsPoint(nucleusCenter), 'Nucleus lies inside Soma cutaway');
 
-  // Verify morph targets on fusing vesicle and postsynaptic receptors
+  // Verify morph targets & dual morph-tracking anchors on Nav h-gate, fusing vesicle, and receptors
+  const mem = loaded.get('membrane').meshes;
+  const hGate = mem.get('Nav_inactivation_gate');
+  assert.ok(hGate.morphTargetDictionary?.Inactivate !== undefined, 'Nav h-gate has Inactivate morph');
+  assert.equal(hGate.userData.pin_anchor_morph?.length, 3, 'Nav h-gate exports morph-pose pin_anchor_morph');
+
   const syn = loaded.get('synapse').meshes;
   const fusing = syn.get('Fusing_synaptic_vesicle');
   assert.ok(fusing.morphTargetDictionary?.Exocytosis !== undefined, 'Fusing vesicle has Exocytosis morph');
+  assert.equal(fusing.userData.pin_anchor_morph?.length, 3, 'Fusing vesicle exports morph-pose pin_anchor_morph');
+  assert.ok(syn.has('Astrocytic_process'), 'Synapse includes perisynaptic astrocyte process');
+  assert.equal(syn.get('Astrocytic_process').userData.eaat_sites?.length, 9, 'Astrocyte exports 3 EAAT sites');
+  assert.equal(syn.get('SNARE_complexes').userData.synaptotagmin_sites?.length, 6, 'SNARE complex exports synaptotagmin sites');
   for (let i = 0; i < 3; i++) {
     const rec = syn.get(`Ligand_gated_receptor_${i}`);
     assert.ok(rec.morphTargetDictionary?.Open !== undefined, `Receptor ${i} has Open morph`);
+    assert.equal(rec.userData.binding_sites?.length, 6, `Receptor ${i} exports orthosteric agonist binding sites`);
   }
 });
 
-test('electrophysiology curves obey threshold, refractory gating, demyelination block, and IPSP polarity', () => {
+test('electrophysiology curves are C1 smooth, obey threshold, refractory gating, demyelination block, and IPSP polarity', () => {
   assert.equal(STUDIO_CONDITIONS.length, 4);
   assert.equal(stageIndexAt(0), 0);
   assert.equal(stageIndexAt(0.99), 7);
+
+  // Verify C1 smooth Vm trace without discontinuity cliffs across all 4 conditions
+  for (const cond of STUDIO_CONDITIONS.map(c => c.id)) {
+    let prev = sampleElectrophysiology(0, cond);
+    for (let i = 1; i <= 500; i++) {
+      const cur = sampleElectrophysiology(i / 500, cond);
+      const dv = Math.abs(cur.vm - prev.vm);
+      assert.ok(dv <= 12.0, `Expected smooth Vm transition for ${cond} at u=${(i / 500).toFixed(3)}, got |dVm|=${dv.toFixed(2)}`);
+      prev = cur;
+    }
+  }
 
   // Normal suprathreshold action potential trajectory
   const rest = sampleElectrophysiology(0.05, 'normal');
@@ -96,6 +218,8 @@ test('electrophysiology curves obey threshold, refractory gating, demyelination 
 
   const post = sampleElectrophysiology(0.91, 'normal');
   assert.ok(post.receptorOpen > 0.5);
+  assert.equal(post.isPostsynaptic, true);
+  assert.ok(post.vm > -62, `Expected Stage 8 postsynaptic EPSP above -62 mV, got ${post.vm}`);
 
   // Demyelinated block: Node 1 spikes, Node 2 fails below threshold, synapse stays quiet
   const demyelNode1 = sampleElectrophysiology(0.65, 'demyelinated');
@@ -104,6 +228,7 @@ test('electrophysiology curves obey threshold, refractory gating, demyelination 
   assert.ok(demyelNode1.nodeVoltages[0] > 20);
   assert.ok(demyelNode2.nodeVoltages[1] < -55, 'Node 2 fails to reach threshold after myelin loss');
   assert.equal(demyelSyn.vesicleFusion, 0);
+  assert.equal(demyelSyn.synapticRelease, false);
 
   // Subthreshold & inhibitory conditions never fire an axonal spike
   for (const cond of ['subthreshold', 'inhibitory']) {
@@ -114,6 +239,10 @@ test('electrophysiology curves obey threshold, refractory gating, demyelination 
     }
   }
   assert.ok(sampleElectrophysiology(0.25, 'inhibitory').vm < -72);
+  // Inhibitory GABAergic terminal still releases GABA to evoke postsynaptic IPSP in Stages 7-8
+  const inhibPost = sampleElectrophysiology(0.92, 'inhibitory');
+  assert.equal(inhibPost.synapticRelease, true);
+  assert.ok(inhibPost.receptorOpen > 0.5 && inhibPost.vm < -72);
 });
 
 test('Neuron Studio is wired into top-level navigation, A&P II menus, Chapter 12 lessons, and model index', async () => {
@@ -126,6 +255,11 @@ test('Neuron Studio is wired into top-level navigation, A&P II menus, Chapter 12
   const ap2Study = await readFile(new URL('../src/ap2-study.js', import.meta.url), 'utf8');
   assert.match(ap2Study, /link\('neuron','3D Neuron Studio'\)/);
   assert.match(ap2Study, /ch\.id===12\?link\('neuron','3D Neuron Studio ↗',true\)/);
+
+  const sceneSrc = await readFile(new URL('../src/neuron-studio-scene.js', import.meta.url), 'utf8');
+  assert.match(sceneSrc, /if \(isPlaying\) simTime \+= dtSec \* playSpeed/);
+  assert.doesNotMatch(sceneSrc, /updateSimulation\(activeTime, activeCondition, nowMs \* 0\.001\)/);
+  assert.match(sceneSrc, /copy\(pin\.anchor\.local\)\.lerp\(pin\.anchor\.localMorph, mInf\)/);
 
   assert.ok(structureIndex().some(entry => entry.route === 'neuron'));
   assert.match(renderNeuralRegion('multipolar-neuron'), /#neuron\/stage\/dendritic-input/);

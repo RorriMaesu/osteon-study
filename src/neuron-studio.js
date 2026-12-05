@@ -42,11 +42,12 @@ export function initNeuronStudio(root) {
     lastFrameMs = 0;
     cancelAnimationFrame(rafPlay);
     rafPlay = 0;
-    const playBtn = root.querySelector('[data-ns-play]');
-    if (playBtn) {
-      playBtn.textContent = t >= 0.995 ? '↻ Replay' : '▶ Play';
-      playBtn.setAttribute('aria-pressed', 'false');
+    const btn = root.querySelector('[data-ns-play]');
+    if (btn) {
+      btn.textContent = t >= 0.995 ? '↻ Replay' : '▶ Play';
+      btn.setAttribute('aria-pressed', 'false');
     }
+    controller?.setState(t, condition, { playing: false, speed });
   }
 
   function open(route, from) {
@@ -306,6 +307,12 @@ export function initNeuronStudio(root) {
       oscCtx.strokeStyle = condition === 'inhibitory' ? '#4a7fff' : '#ff9d38';
       oscCtx.stroke();
 
+      const oscTitle = q('.ns-osc-head span');
+      if (oscTitle) {
+        oscTitle.textContent = state.isPostsynaptic
+          ? (condition === 'inhibitory' ? 'POSTSYNAPTIC Vₘ (IPSP)' : 'POSTSYNAPTIC Vₘ (EPSP)')
+          : 'MEMBRANE POTENTIAL (Vₘ)';
+      }
       vmReadout.textContent = `${state.vm >= 0 ? '+' : '−'}${Math.abs(state.vm).toFixed(1)} mV`;
       gNaBar.style.width = `${Math.round(state.gNa * 100)}%`;
       gKBar.style.width = `${Math.round(state.gK * 100)}%`;
@@ -396,7 +403,7 @@ export function initNeuronStudio(root) {
       scrub.setAttribute('aria-valuetext', `Step ${state.stage.num}: ${state.stage.shortTitle}`);
       updateStageUI(state);
       drawOscilloscope(state);
-      controller?.setState(t, condition);
+      controller?.setState(t, condition, { playing, speed });
     }
 
     function jumpToStage(idx) {
@@ -451,6 +458,7 @@ export function initNeuronStudio(root) {
       if (t >= 0.995) applyTime(0);
       playing = true;
       lastFrameMs = 0;
+      controller?.setState(t, condition, { playing, speed });
       const btn = q('[data-ns-play]');
       btn.textContent = 'Ⅱ Pause';
       btn.setAttribute('aria-pressed', 'true');
@@ -482,7 +490,10 @@ export function initNeuronStudio(root) {
         controller?.goToStage(st, true).then(() => refreshScaleUI(st.scale));
       }
     };
-    q('[data-ns-speed]').onchange = e => { speed = Number(e.target.value) || 1; };
+    q('[data-ns-speed]').onchange = e => {
+      speed = Number(e.target.value) || 1;
+      controller?.setState(t, condition, { playing, speed });
+    };
     q('[data-ns-loop]').onchange = e => { loop = e.target.checked; };
     conditionSelect.onchange = () => {
       condition = conditionSelect.value;
