@@ -7,12 +7,13 @@ import { runInNewContext } from 'node:vm';
 import { Box3, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
-  createHodgkinHuxleyLab, sampleElectrophysiology, stageIndexAt
+  NEURON_TYPES, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  createHodgkinHuxleyLab, sampleElectrophysiology, sampleNeuronTypeElectrophysiology, stageIndexAt
 } from '../src/neuron-studio-data.js';
 import { structureIndex } from '../src/ap2-model-index.js';
 import { renderNeuralRegion } from '../src/ap2-neural-regions.js';
 import { renderConduction } from '../src/ap2-conduction.js';
+import { renderNeuralSignal } from '../src/ap2-neural-signals.js';
 
 let dracoLibPromise;
 async function getDraco() {
@@ -394,4 +395,97 @@ test('Neuron Studio is wired into top-level navigation, A&P II menus, Chapter 12
   assert.match(renderNeuralRegion('multipolar-neuron'), /#neuron\/stage\/dendritic-input/);
   assert.match(renderNeuralRegion('chemical-synapse'), /#neuron\/stage\/exocytosis/);
   assert.match(renderConduction([{ name: 'Myelinated', notes: ['n'] }]), /#neuron\/stage\/saltatory-conduction/);
+  assert.match(renderConduction([{ name: 'Myelinated', notes: ['n'] }]), /#neuron\/type\/interneuron/);
+  const sig122 = renderNeuralSignal('12.2');
+  for (const nt of NEURON_TYPES.filter(t => t.id !== 'multipolar')) {
+    assert.ok(structureIndex().some(e => e.route === `neuron/type/${nt.id}`), `Model index missing neuron/type/${nt.id}`);
+    assert.ok(sig122.includes(`#neuron/type/${nt.id}`), `Ch 12.2 missing deep-link #neuron/type/${nt.id}`);
+  }
+});
+
+test('all seven human neuron-type GLBs load cleanly with zero degenerate tris, valid anchors, and distinct waveforms', async () => {
+  assert.equal(NEURON_TYPES.length, 8);
+  const vA = new Vector3(), vB = new Vector3(), vC = new Vector3(), e1 = new Vector3(), e2 = new Vector3(), tmpV = new Vector3();
+
+  for (const nt of NEURON_TYPES.filter(t => t.id !== 'multipolar')) {
+    const res = await loadStudioGlb(nt.asset);
+    assert.ok(res.meshes.size >= 8, `${nt.id} should contain detailed multi-part geometry`);
+    assert.ok((res.gltfJson.images || []).length >= 4, `${nt.id} should embed biological PBR textures`);
+    for (const [name, mesh] of res.meshes) {
+      assert.ok(STUDIO_PARTS[name], `${nt.id}: missing STUDIO_PARTS entry for ${name}`);
+      assert.ok(mesh.geometry.getAttribute('uv'), `${nt.id}/${name} missing uv`);
+      assert.ok(mesh.geometry.getAttribute('uv1'), `${nt.id}/${name} missing uv1 (UVWave)`);
+      assert.ok(mesh.userData.pin_anchor?.length === 3, `${nt.id}/${name} missing pin_anchor`);
+
+      const pos = mesh.geometry.getAttribute('position');
+      assert.ok(pos.count < 55000, `${nt.id}/${name} exceeds 55k vert budget`);
+      const anchor = new Vector3(...mesh.userData.pin_anchor);
+      let minDist = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        tmpV.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        const d = tmpV.distanceTo(anchor);
+        if (d < minDist) minDist = d;
+      }
+      assert.ok(minDist <= 0.045, `${nt.id}/${name} pin_anchor too far from surface (${minDist.toFixed(4)})`);
+
+      const idx = mesh.geometry.index;
+      const tris = idx ? idx.count / 3 : pos.count / 3;
+      let degen = 0;
+      for (let t = 0; t < tris; t++) {
+        vA.fromBufferAttribute(pos, idx ? idx.getX(t * 3) : t * 3);
+        vB.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 1) : t * 3 + 1);
+        vC.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 2) : t * 3 + 2);
+        if (e1.subVectors(vB, vA).cross(e2.subVectors(vC, vA)).lengthSq() < 1e-20) degen++;
+      }
+      assert.equal(degen, 0, `${nt.id}/${name} has ${degen} degenerate triangles`);
+    }
+
+    // Single-linearized soma luminance check
+    const somaCol = res.meshes.get('Cell_body_Soma').geometry.getAttribute('color');
+    let lumSum = 0;
+    for (let i = 0; i < somaCol.count; i++) {
+      lumSum += 0.2126 * somaCol.getX(i) + 0.7152 * somaCol.getY(i) + 0.0722 * somaCol.getZ(i);
+    }
+    assert.ok(lumSum / somaCol.count > 0.22, `${nt.id} Soma vertex colors must not be double-linearized`);
+
+    // Type-specific anatomical signature assertions
+    if (nt.id === 'pseudounipolar') {
+      assert.ok(res.meshes.has('Satellite_glial_cells') && res.meshes.has('T_junction_stem') && res.meshes.has('Distal_trigger_zone'));
+      assert.equal(res.meshes.get('Nodes_of_Ranvier').userData.node_wave_u?.length, 3);
+    } else if (nt.id === 'bipolar') {
+      assert.ok(res.meshes.has('Receptive_dendrite') && res.meshes.has('Bipolar_axon') && res.meshes.has('Supporting_glial_sheath'));
+    } else if (nt.id === 'anaxonic') {
+      assert.ok(res.meshes.has('Anaxonic_neurites') && res.meshes.has('Dendrodendritic_boutons'));
+      assert.ok(!res.meshes.has('Myelin_sheath') && !res.meshes.has('Axon_axolemma'), 'Anaxonic neuron must have zero axon/myelin');
+      assert.equal(res.meshes.get('Anaxonic_neurites').userData.branch_paths?.length, 7);
+    } else if (nt.id === 'pyramidal') {
+      assert.ok(res.meshes.has('Apical_dendrite') && res.meshes.has('Basal_dendrites') && res.meshes.has('Oligodendrocyte'));
+    } else if (nt.id === 'purkinje') {
+      assert.ok(res.meshes.has('Planar_dendritic_arbor') && res.meshes.has('Parallel_fibers') && res.meshes.has('Climbing_fiber'));
+      const fanSize = new Box3().setFromObject(res.meshes.get('Planar_dendritic_arbor')).getSize(new Vector3());
+      assert.ok(fanSize.z < fanSize.x * 0.25, `Purkinje dendritic arbor must be flat 2D-planar (z=${fanSize.z.toFixed(2)}, x=${fanSize.x.toFixed(2)})`);
+    } else if (nt.id === 'interneuron') {
+      assert.ok(res.meshes.has('Unmyelinated_axon') && res.meshes.has('Basket_terminals') && res.meshes.has('Astrocytic_process'));
+      assert.ok(!res.meshes.has('Myelin_sheath'), 'Local basket interneuron must be unmyelinated');
+    } else if (nt.id === 'autonomic') {
+      assert.ok(res.meshes.has('Remak_Schwann_cell') && res.meshes.has('En_passant_varicosities') && res.meshes.has('Smooth_muscle_effector'));
+      assert.equal(res.meshes.get('En_passant_varicosities').userData.varicosity_sites?.length, 27);
+    }
+  }
+
+  // Distinct biophysical waveforms
+  const bipGraded = Array.from({ length: 50 }, (_, i) => sampleNeuronTypeElectrophysiology('bipolar', i / 49, 0));
+  assert.ok(bipGraded.every(s => s.isGraded && s.vm < -10), 'Retinal bipolar mode stays purely graded without firing an AP');
+  const bipSpiking = Array.from({ length: 50 }, (_, i) => sampleNeuronTypeElectrophysiology('bipolar', i / 49, 1));
+  assert.ok(Math.max(...bipSpiking.map(s => s.vm)) > 15, 'Olfactory bipolar mode fires action potentials');
+
+  const anaxTrace = Array.from({ length: 50 }, (_, i) => sampleNeuronTypeElectrophysiology('anaxonic', i / 49, 0));
+  assert.ok(anaxTrace.every(s => s.isGraded && s.vm < -30), 'Anaxonic neuron stays graded with zero APs');
+
+  const drgSample = sampleNeuronTypeElectrophysiology('pseudounipolar', 0.36, 0);
+  assert.equal(drgSample.shaderMode, 'bypass_t_junction');
+  assert.ok(drgSample.vm > 15, 'Pseudounipolar fires suprathreshold spike at distal trigger zone');
+
+  const purkComplex = sampleNeuronTypeElectrophysiology('purkinje', 0.44, 0);
+  assert.ok(purkComplex.tagGlow > 0.8 && purkComplex.gCa > 0.7, 'Purkinje Complex Spike drives high dendritic Ca2+ tagGlow');
 });

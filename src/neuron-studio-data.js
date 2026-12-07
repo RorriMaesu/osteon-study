@@ -2,6 +2,9 @@
 // real-time Hodgkin-Huxley + synaptic compartment ODE solver, and anatomical catalog
 // for the 3D Neuron Studio (aligned with OpenStax A&P 2e §§12.2, 12.4, 12.5).
 
+import { NEURON_TYPE_PARTS, NEURON_TYPES, getNeuronType, sampleNeuronTypeElectrophysiology } from './neuron-types-data.js';
+export { NEURON_TYPES, getNeuronType, sampleNeuronTypeElectrophysiology };
+
 export const STUDIO_SCALES = [
   { id: 'cell', label: '1 · Whole Neuron', asset: 'assets/ap2-neuro/neuron-studio-cell.glb', camera: [-0.35, 0.55, 7.65], target: [-0.45, 0.0, 0.0] },
   { id: 'membrane', label: '2 · Ion Channels', asset: 'assets/ap2-neuro/neuron-studio-membrane.glb', camera: [0.06, 0.42, 3.35], target: [0.0, -0.04, 0.0] },
@@ -228,7 +231,10 @@ export const STUDIO_PARTS = {
   Postsynaptic_density: { title: 'Postsynaptic density (PSD)', role: 'organelle', section: '12.5', detail: 'Filamentous PSD-95, actin cytoskeleton, and spine apparatus anchoring receptors directly opposite the active zone.' },
   Ligand_gated_receptor_0: { title: 'Ligand-gated ionotropic receptor', role: 'channel', section: '12.5', detail: 'Agonist docking snaps outer clamshell domains shut to twist open the transmembrane pore without transmitter entering the cell.' },
   Ligand_gated_receptor_1: { title: 'Ligand-gated ionotropic receptor', role: 'channel', section: '12.5', detail: 'Agonist binding opens the pore, admitting Na⁺ (excitatory EPSP) or Cl⁻ (inhibitory GABA IPSP).' },
-  Ligand_gated_receptor_2: { title: 'Ligand-gated ionotropic receptor', role: 'channel', section: '12.5', detail: 'Ionotropic receptor complex whose conductance state determines the postsynaptic potential shift.' }
+  Ligand_gated_receptor_2: { title: 'Ligand-gated ionotropic receptor', role: 'channel', section: '12.5', detail: 'Ionotropic receptor complex whose conductance state determines the postsynaptic potential shift.' },
+
+  // Human Neuron Type Gallery parts (Pseudounipolar, Bipolar, Anaxonic, Pyramidal, Purkinje, Interneuron, Autonomic)
+  ...NEURON_TYPE_PARTS
 };
 
 export function stageIndexAt(t) {

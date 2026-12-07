@@ -8,7 +8,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { organAssetUrl } from './organ-asset-url.js';
-import { STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES, sampleElectrophysiology } from './neuron-studio-data.js';
+import {
+  STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  getNeuronType, sampleElectrophysiology, sampleNeuronTypeElectrophysiology
+} from './neuron-studio-data.js';
 
 const ROLE_COLORS = {
   organelle: '#9dd6c8',
@@ -21,7 +24,13 @@ const ROLE_COLORS = {
 
 const MEMBRANE_WAVE_NAMES = new Set([
   'Dendrites', 'Cell_body_Soma', 'Axon_hillock', 'Axon_initial_segment',
-  'Axon_axolemma', 'Nodes_of_Ranvier', 'Axon_terminals'
+  'Axon_axolemma', 'Nodes_of_Ranvier', 'Axon_terminals',
+  // Specialized human neuron-type excitable membranes
+  'Sensory_receptor_ending', 'Distal_trigger_zone', 'Peripheral_process',
+  'Central_process', 'T_junction_stem', 'Receptive_dendrite', 'Bipolar_axon',
+  'Anaxonic_neurites', 'Dendrodendritic_boutons', 'Apical_dendrite',
+  'Basal_dendrites', 'Planar_dendritic_arbor', 'Climbing_fiber',
+  'Unmyelinated_axon', 'Basket_terminals', 'En_passant_varicosities'
 ]);
 
 const PROTEIN_NAMES = new Set([
@@ -43,6 +52,14 @@ const EXPLODE_OFFSETS = {
   Mitochondria: [0.0, 0.18, 0.18],
   Myelin_sheath: [0.0, 0.14, -0.14],
   Schwann_cells: [0.0, 0.34, -0.16],
+  Satellite_glial_cells: [0.0, 0.24, -0.22],
+  Supporting_glial_sheath: [0.0, 0.0, -0.32],
+  Oligodendrocyte: [0.24, 0.12, -0.24],
+  Parallel_fibers: [0.0, 0.22, 0.24],
+  Climbing_fiber: [-0.24, 0.0, 0.14],
+  Target_neuron_ghost: [0.34, 0.0, 0.0],
+  Remak_Schwann_cell: [0.0, 0.22, -0.22],
+  Smooth_muscle_effector: [0.0, -0.26, 0.0],
   // Membrane scale
   Na_K_ATPase_pump: [-0.14, 0.06, 0.0],
   NaK_pump_rocker: [-0.14, 0.06, 0.22],
@@ -241,7 +258,9 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     uHyperStrength: { value: 0.0 },
     uHyperColor: { value: new THREE.Color('#6a8cff') },
     uLeakU: { value: 0.56 },
-    uLeakStrength: { value: 0.0 }
+    uLeakStrength: { value: 0.0 },
+    uBypassStem: { value: 0.0 },
+    uTagGlow: { value: 0.0 }
   };
 
   // Selective Internode-2 demyelination / myelin peel shader uniform
@@ -322,6 +341,9 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   }
 
   let activeScale = 'cell';
+  let activeNeuronType = 'multipolar';
+  let neuronSubMode = 0;
+  let blindTypeMode = false;
   let activeTime = 0;
   let activeCondition = 'normal';
   let activeDrug = 'none';
@@ -378,6 +400,8 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   const pins = new Map();
   const anchorCache = new Map();
 
+  const activeKey = () => (activeScale === 'cell' && activeNeuronType !== 'multipolar') ? `type:${activeNeuronType}` : activeScale;
+
   const SUBSURFACE_TISSUES = new Map([
     ['Mitochondria', [0xf7a472, 0.20]],
     ['Presynaptic_mitochondrion', [0xf7a472, 0.20]],
@@ -385,6 +409,11 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     ['Golgi_apparatus', [0xf5d487, 0.18]],
     ['Myelin_sheath', [0xa8e4f5, 0.18]],
     ['Schwann_cells', [0x8edbd0, 0.16]],
+    ['Satellite_glial_cells', [0x8edbd0, 0.18]],
+    ['Oligodendrocyte', [0x86dce6, 0.18]],
+    ['Remak_Schwann_cell', [0x8edbd0, 0.18]],
+    ['Supporting_glial_sheath', [0x8ee2ed, 0.18]],
+    ['Smooth_muscle_effector', [0xf29a9e, 0.16]],
     ['Astrocytic_process', [0x8ee2ed, 0.22]],
     ['Phospholipid_bilayer_heads', [0xffe0a8, 0.16]],
     ['Presynaptic_terminal', [0xb5e6cf, 0.16]],
@@ -444,11 +473,12 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, waveUniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nvarying float vWaveU;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaveU = uv1.x;');
+        .replace('#include <common>', '#include <common>\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nvarying float vWaveU;\nvarying float vWaveTag;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaveU = uv1.x;\nvWaveTag = uv1.y;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           varying float vWaveU;
+          varying float vWaveTag;
           uniform float uWaveU;
           uniform float uWaveWidth;
           uniform float uWaveStrength;
@@ -457,40 +487,48 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
           uniform float uHyperStrength;
           uniform vec3 uHyperColor;
           uniform float uLeakU;
-          uniform float uLeakStrength;`)
+          uniform float uLeakStrength;
+          uniform float uBypassStem;
+          uniform float uTagGlow;`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           float viewDotW = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
           float fresnel = pow(1.0 - viewDotW, 2.2);
           float sssWrap = pow(1.0 - viewDotW, 1.7) * (0.45 + 0.55 * viewDotW);
           totalEmissiveRadiance += diffuseColor.rgb * vec3(0.95, 0.80, 0.65) * sssWrap * 0.15;
+          float bypassGain = mix(1.0, vWaveTag < 0.25 ? 0.22 : 1.0, uBypassStem);
           float dWave = abs(vWaveU - uWaveU);
-          float wFactor = exp(-0.5 * (dWave * dWave) / max(0.0004, uWaveWidth * uWaveWidth)) * uWaveStrength;
+          float wFactor = exp(-0.5 * (dWave * dWave) / max(0.0004, uWaveWidth * uWaveWidth)) * uWaveStrength * bypassGain;
           float dHyper = abs(vWaveU - uHyperU);
-          float hFactor = exp(-0.5 * (dHyper * dHyper) / 0.0022) * uHyperStrength;
+          float hFactor = exp(-0.5 * (dHyper * dHyper) / 0.0022) * uHyperStrength * bypassGain;
           float dLeak = abs(vWaveU - uLeakU);
           float lFactor = exp(-0.5 * (dLeak * dLeak) / 0.0020) * uLeakStrength;
+          float tagFactor = smoothstep(0.72, 0.88, vWaveTag) * uTagGlow;
           totalEmissiveRadiance += uWaveColor * wFactor * (0.72 + 0.95 * fresnel);
           totalEmissiveRadiance += uHyperColor * hFactor * (0.48 + 0.65 * fresnel);
-          totalEmissiveRadiance += vec3(1.0, 0.44, 0.20) * lFactor * 0.85;`);
+          totalEmissiveRadiance += vec3(1.0, 0.44, 0.20) * lFactor * 0.85;
+          totalEmissiveRadiance += vec3(1.0, 0.72, 0.26) * tagFactor * (0.65 + 0.85 * fresnel);`);
     };
-    mat.customProgramCacheKey = () => 'osteon-neuron-wave-v4';
+    mat.customProgramCacheKey = () => 'osteon-neuron-wave-v5';
   }
 
   function toBiologicalPhysicalMat(srcMat, obj, scaleId) {
+    const isCellLike = scaleId === 'cell' || scaleId.startsWith('type:');
     const isAxoplasm = obj.name === 'Axoplasm_core';
-    const isMyelin = scaleId === 'cell' && obj.name === 'Myelin_sheath';
-    const isAstro = obj.name === 'Astrocytic_process';
+    const isGhostTarget = obj.name === 'Target_neuron_ghost';
+    const isParallelFibers = obj.name === 'Parallel_fibers';
+    const isMyelin = isCellLike && obj.name === 'Myelin_sheath';
+    const isAstro = obj.name === 'Astrocytic_process' && scaleId === 'synapse';
     const isProtein = PROTEIN_NAMES.has(obj.name);
     const isOrganelle = obj.name === 'Nissl_bodies' || obj.name === 'Golgi_apparatus' || obj.name === 'Mitochondria' || obj.name === 'Presynaptic_mitochondrion';
-    const transparent = isAxoplasm || isAstro ? true : Boolean(srcMat.transparent);
-    const opacity = isAxoplasm ? 0.36 : isAstro ? 0.88 : (srcMat.opacity ?? 1.0);
+    const transparent = isAxoplasm || isAstro || isGhostTarget || isParallelFibers ? true : Boolean(srcMat.transparent);
+    const opacity = isAxoplasm ? 0.36 : isGhostTarget ? 0.34 : isParallelFibers ? 0.78 : isAstro ? 0.88 : (srcMat.opacity ?? 1.0);
     const pbr = new THREE.MeshPhysicalMaterial({
       color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
       map: srcMat.map || null,
       normalMap: srcMat.normalMap || null,
       normalScale: srcMat.normalScale ? srcMat.normalScale.clone() : new THREE.Vector2(1.0, 1.0),
       roughnessMap: srcMat.roughnessMap || null,
-      roughness: isAxoplasm ? 0.12 : isProtein ? 0.46 : (srcMat.roughness ?? 0.36),
+      roughness: (isAxoplasm || isGhostTarget) ? 0.12 : isProtein ? 0.46 : (srcMat.roughness ?? 0.36),
       metalness: srcMat.metalness ?? 0.0,
       metalnessMap: srcMat.metalnessMap || null,
       emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0),
@@ -500,18 +538,17 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       depthWrite: !transparent || opacity >= 0.86,
       vertexColors: Boolean(obj.geometry.getAttribute('color')),
       side: isMyelin ? THREE.DoubleSide : THREE.FrontSide,
-      // Differentiated biological surface finishes (no blanket plastic clearcoat!)
-      clearcoat: isMyelin ? 0.36 : isAxoplasm ? 0.50 : isProtein ? 0.04 : 0.14,
+      clearcoat: isMyelin ? 0.36 : (isAxoplasm || isGhostTarget) ? 0.50 : isProtein ? 0.04 : 0.14,
       clearcoatRoughness: isMyelin ? 0.18 : 0.28,
       iridescence: isMyelin ? 0.34 : 0.0,
       iridescenceIOR: 1.38,
       sheen: isProtein ? 0.28 : isOrganelle ? 0.22 : 0.0,
       sheenColor: new THREE.Color(0xe6f2ee),
-      transmission: isAxoplasm ? 0.58 : 0.0,
-      ior: isAxoplasm ? 1.35 : 1.45,
-      thickness: isAxoplasm ? 0.22 : 0.0
+      transmission: isAxoplasm ? 0.58 : isGhostTarget ? 0.48 : 0.0,
+      ior: (isAxoplasm || isGhostTarget) ? 1.35 : 1.45,
+      thickness: (isAxoplasm || isGhostTarget) ? 0.22 : 0.0
     });
-    if (isAxoplasm) {
+    if (isAxoplasm || isGhostTarget) {
       obj.renderOrder = 2;
       obj.castShadow = false;
       obj.receiveShadow = false;
@@ -523,9 +560,9 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     pbr.userData.baseTransparent = pbr.transparent;
     pbr.userData.baseEmissive = pbr.emissive.clone();
     pbr.userData.baseEmissiveIntensity = pbr.emissiveIntensity;
-    if (scaleId === 'cell' && MEMBRANE_WAVE_NAMES.has(obj.name)) {
+    if (isCellLike && MEMBRANE_WAVE_NAMES.has(obj.name)) {
       injectMembraneWaveShader(pbr);
-    } else if (isMyelin) {
+    } else if (scaleId === 'cell' && obj.name === 'Myelin_sheath') {
       injectMyelinPeelShader(pbr);
     } else {
       const sssSpec = SUBSURFACE_TISSUES.get(obj.name);
@@ -612,6 +649,13 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       byName.set(obj.name, obj);
       basePos.set(obj.name, obj.position.clone());
       if (obj.userData.axon_path) extras.axonPath = chunkVec3(obj.userData.axon_path);
+      if (obj.userData.signal_path) extras.signalPath = chunkVec3(obj.userData.signal_path);
+      if (obj.userData.stem_path) extras.stemPath = chunkVec3(obj.userData.stem_path);
+      if (obj.userData.branch_paths) extras.branchPaths = obj.userData.branch_paths.map(chunkVec3);
+      if (obj.userData.apical_path) extras.apicalPath = chunkVec3(obj.userData.apical_path);
+      if (obj.userData.climbing_path) extras.climbingPath = chunkVec3(obj.userData.climbing_path);
+      if (obj.userData.varicosity_sites) extras.varicositySites = chunkVec3(obj.userData.varicosity_sites);
+      if (obj.userData.varicosity_u) extras.varicosityU = obj.userData.varicosity_u;
       if (obj.userData.dendrite_paths) extras.dendritePaths = obj.userData.dendrite_paths.map(chunkVec3);
       if (obj.userData.node_centers) extras.nodeCenters = chunkVec3(obj.userData.node_centers);
       if (obj.userData.node_wave_u) extras.nodeWaveU = obj.userData.node_wave_u;
@@ -704,24 +748,30 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   }
 
   const loadingPromises = new Map();
-  async function ensureScale(scaleId) {
-    if (models.has(scaleId)) return models.get(scaleId);
-    if (!loadingPromises.has(scaleId)) {
-      const meta = STUDIO_SCALES.find(s => s.id === scaleId);
-      const promise = loader.loadAsync(organAssetUrl(meta.asset)).then(gltf => {
+  async function ensureScale(scaleKey) {
+    if (models.has(scaleKey)) return models.get(scaleKey);
+    if (!loadingPromises.has(scaleKey)) {
+      const assetPath = scaleKey.startsWith('type:')
+        ? getNeuronType(scaleKey.slice(5)).asset
+        : STUDIO_SCALES.find(s => s.id === scaleKey)?.asset;
+      if (!assetPath) return null;
+      const promise = loader.loadAsync(organAssetUrl(assetPath)).then(gltf => {
         if (disposed) {
           disposeGroup(gltf.scene);
           return null;
         }
-        return prepareLoadedScene(scaleId, gltf.scene);
+        return prepareLoadedScene(scaleKey, gltf.scene);
       });
-      loadingPromises.set(scaleId, promise);
+      loadingPromises.set(scaleKey, promise);
     }
-    return loadingPromises.get(scaleId);
+    return loadingPromises.get(scaleKey);
   }
 
   function setActiveScale(scaleId, withVeil = false) {
-    if (withVeil && activeScale !== scaleId && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const prevKey = activeKey();
+    activeScale = scaleId;
+    const nextKey = activeKey();
+    if (withVeil && prevKey !== nextKey && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       clearTimeout(veilTimer);
       scaleVeil.style.transition = 'none';
       scaleVeil.style.opacity = '0.80';
@@ -730,9 +780,8 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         scaleVeil.style.opacity = '0';
       }, 24);
     }
-    activeScale = scaleId;
     fitShadowFrustum(scaleId);
-    for (const [id, group] of models) group.visible = (id === scaleId);
+    for (const [id, group] of models) group.visible = (id === nextKey);
     for (const [id, pool] of Object.entries(pools)) pool.root.visible = (id === scaleId);
     polarityGroup.visible = scaleId === 'membrane';
     rebuildPins();
@@ -743,7 +792,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     pinOverlay.replaceChildren();
     pins.clear();
     hudBoxesDirty = true;
-    const anchors = anchorCache.get(activeScale);
+    const anchors = anchorCache.get(activeKey());
     if (!anchors) return;
     for (const [name, anchor] of anchors) {
       const info = STUDIO_PARTS[name];
@@ -769,11 +818,15 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   }
 
   function applySelectionStyling() {
-    const meshes = meshMaps.get(activeScale);
+    const key = activeKey();
+    const meshes = meshMaps.get(key);
     if (!meshes) return;
-    const stage = STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition, { drug: activeDrug, myelinPeel }).stageIdx];
+    const isSpecialized = key.startsWith('type:');
+    const stage = isSpecialized
+      ? sampleNeuronTypeElectrophysiology(activeNeuronType, activeTime, neuronSubMode).stage
+      : STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition, { drug: activeDrug, myelinPeel }).stageIdx];
     const focusSet = new Set(stage?.focusParts || []);
-    const isOuterShell = name => name === 'Cell_body_Soma' || name === 'Presynaptic_terminal' || name === 'Postsynaptic_membrane' || name === 'Schwann_cells';
+    const isOuterShell = name => name === 'Cell_body_Soma' || name === 'Presynaptic_terminal' || name === 'Postsynaptic_membrane' || name === 'Schwann_cells' || name === 'Satellite_glial_cells';
 
     for (const [name, mesh] of meshes) {
       const isSelected = name === selectedPart;
@@ -896,6 +949,138 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     activeCondition = cond;
     const effectivePeel = Math.max(myelinPeel, cond === 'demyelinated' ? 1.0 : 0.0);
     myelinPeelUniforms.uMyelinPeel.value = effectivePeel;
+
+    // Specialized human neuron types (Pseudounipolar, Bipolar, Anaxonic, Pyramidal, Purkinje, Interneuron, Autonomic)
+    const key = activeKey();
+    if (key.startsWith('type:')) {
+      const meshes = meshMaps.get(key);
+      if (!meshes) return;
+      applyExplode(key);
+      for (const p of drugPlugs) p.visible = false;
+      const extras = scaleExtras.get(key) || {};
+      const motionClock = isPlaying ? clockSec : (clockSec + ambientClock * 0.22);
+      const tState = sampleNeuronTypeElectrophysiology(activeNeuronType, t, neuronSubMode);
+
+      waveUniforms.uWaveU.value = tState.waveU;
+      waveUniforms.uWaveWidth.value = tState.waveWidth;
+      waveUniforms.uWaveStrength.value = tState.waveStrength;
+      waveUniforms.uWaveColor.value.set(tState.isGraded ? '#6ef2d6' : '#ffcb59');
+      waveUniforms.uHyperU.value = tState.hyperU;
+      waveUniforms.uHyperStrength.value = tState.hyperStrength;
+      waveUniforms.uLeakStrength.value = 0.0;
+      waveUniforms.uBypassStem.value = tState.shaderMode === 'bypass_t_junction' ? 1.0 : 0.0;
+      waveUniforms.uTagGlow.value = tState.tagGlow || 0.0;
+
+      const cellPool = pools.cell;
+      cellPool.na.mesh.visible = true;
+      cellPool.k.mesh.visible = true;
+      cellPool.pulse.mesh.visible = true;
+      cellPool.vesicle.mesh.visible = true;
+      cellPool.retro.mesh.visible = false;
+
+      let naCount = 0, kCount = 0, pulseCount = 0, vesCount = 0;
+      const sigPath = extras.signalPath || [];
+      const branchPaths = extras.branchPaths || [];
+      const nodeCenters = extras.nodeCenters || [];
+      const nodeWaveU = extras.nodeWaveU || [];
+      const apicalPath = extras.apicalPath || [];
+      const climbingPath = extras.climbingPath || [];
+      const varSites = extras.varicositySites || [];
+      const varU = extras.varicosityU || [];
+
+      if (sigPath.length) {
+        const count = tState.isGraded ? 20 : 32;
+        for (let i = 0; i < count; i++) {
+          const frac = (motionClock * (activeNeuronType === 'autonomic' ? 0.34 : 0.62) + i / count) % 1;
+          const p = samplePath(sigPath, frac);
+          const nearWave = Math.exp(-((frac - tState.waveU) ** 2) / (tState.isGraded ? 0.032 : 0.008));
+          const decay = activeNeuronType === 'anaxonic' ? Math.exp(-frac * 1.15) : 1.0;
+          const sc = (0.28 + 0.96 * nearWave) * decay;
+          if (tState.isGraded) setIon(cellPool.k.mesh, kCount++, p.x, p.y, p.z + 0.04, sc);
+          else setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.03, sc);
+        }
+      }
+
+      // Bidirectional anaxonic radial spread OR interneuron basket fanout across all sibling branches!
+      if (branchPaths.length) {
+        const isAnax = activeNeuronType === 'anaxonic';
+        for (let b = 0; b < branchPaths.length; b++) {
+          const bp = branchPaths[b];
+          for (let j = 0; j < 3; j++) {
+            const frac = (motionClock * (isAnax ? 0.42 : 0.72) + (b * 0.17 + j * 0.33)) % 1;
+            const p = samplePath(bp, isAnax && b === 0 ? 1.0 - frac : frac);
+            const sc = isAnax ? (0.85 * Math.exp(-frac * 1.35) * Math.sin(Math.PI * frac)) : (0.78 * Math.sin(Math.PI * frac));
+            if (isAnax && kCount < cellPool.k.count) setIon(cellPool.k.mesh, kCount++, p.x, p.y, p.z + 0.04, sc);
+            else if (!isAnax && pulseCount < cellPool.pulse.count) setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.03, sc);
+          }
+        }
+      }
+
+      // Pyramidal apical Ca2+ plateau bursts descending apical dendrite
+      if (apicalPath.length && tState.tagGlow > 0.05) {
+        for (let i = 0; i < 12; i++) {
+          if (naCount >= cellPool.na.count) break;
+          const frac = (motionClock * 0.55 + i / 12) % 1;
+          const p = samplePath(apicalPath, frac);
+          setIon(cellPool.na.mesh, naCount++, p.x + 0.03 * Math.sin(i), p.y, p.z + 0.05, Math.sin(Math.PI * frac) * tState.tagGlow * 0.95);
+        }
+      }
+
+      // Purkinje Climbing Fiber golden Ca2+ Complex Spike bursts racing up the climbing axon!
+      if (climbingPath.length && tState.tagGlow > 0.05) {
+        for (let i = 0; i < 14; i++) {
+          if (naCount >= cellPool.na.count) break;
+          const frac = (motionClock * 0.85 + i / 14) % 1;
+          const p = samplePath(climbingPath, frac);
+          setIon(cellPool.na.mesh, naCount++, p.x, p.y, p.z + 0.04, Math.sin(Math.PI * frac) * tState.tagGlow * 1.05);
+        }
+      }
+
+      // Synchronized nodal Na+ influx at Nodes of Ranvier (Pseudounipolar, Pyramidal, Purkinje)
+      nodeCenters.forEach((nc, idx) => {
+        const nu = nodeWaveU[idx] ?? 0.55;
+        const prox = 0.25 + 0.95 * Math.exp(-((tState.waveU - nu) ** 2) / 0.005);
+        for (let j = 0; j < 6; j++) {
+          if (naCount >= cellPool.na.count) break;
+          const ang = (j / 6) * Math.PI * 2 + motionClock * 1.9;
+          const r = 0.20 * (1 - ((motionClock * 1.1 + j / 6) % 1));
+          setIon(cellPool.na.mesh, naCount++, nc.x, nc.y + Math.cos(ang) * r, nc.z + Math.sin(ang) * r, 0.85 * prox);
+        }
+      });
+
+      // Autonomic C-fiber sequential en passant varicosity neurotransmitter clouds onto smooth muscle!
+      if (varSites.length) {
+        for (let vi = 0; vi < varSites.length; vi++) {
+          const site = varSites[vi];
+          const vu = varU[vi] ?? 0.7;
+          const release = Math.exp(-((tState.waveU - vu) ** 2) / 0.012);
+          if (release < 0.08) continue;
+          for (let j = 0; j < 3; j++) {
+            if (vesCount >= cellPool.vesicle.count) break;
+            const f = (motionClock * 0.85 + vi * 0.13 + j * 0.33) % 1;
+            const ang = vi * 1.7 + j * 2.1;
+            setIon(cellPool.vesicle.mesh, vesCount++,
+              site.x + 0.16 * f * Math.cos(ang),
+              site.y - 0.32 * f,
+              site.z + 0.12 * f * Math.sin(ang),
+              Math.sin(Math.PI * f) * release * 1.05);
+          }
+        }
+      }
+
+      for (let i = naCount; i < cellPool.na.count; i++) setIon(cellPool.na.mesh, i, 0, 0, 0, 0);
+      for (let i = kCount; i < cellPool.k.count; i++) setIon(cellPool.k.mesh, i, 0, 0, 0, 0);
+      for (let i = pulseCount; i < cellPool.pulse.count; i++) setIon(cellPool.pulse.mesh, i, 0, 0, 0, 0);
+      for (let i = vesCount; i < cellPool.vesicle.count; i++) setIon(cellPool.vesicle.mesh, i, 0, 0, 0, 0);
+      cellPool.na.mesh.instanceMatrix.needsUpdate = true;
+      cellPool.k.mesh.instanceMatrix.needsUpdate = true;
+      cellPool.pulse.mesh.instanceMatrix.needsUpdate = true;
+      cellPool.vesicle.mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
+
+    waveUniforms.uBypassStem.value = 0.0;
+    waveUniforms.uTagGlow.value = 0.0;
 
     const storyState = sampleElectrophysiology(t, cond, { drug: activeDrug, myelinPeel: effectivePeel });
     const state = labState ? {
@@ -1526,7 +1711,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   }
 
   function updatePins(nowMs) {
-    if (labelMode === 'off' || quizTarget) {
+    if (labelMode === 'off' || quizTarget || blindTypeMode) {
       pinOverlay.hidden = true;
       return;
     }
@@ -1536,9 +1721,11 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     if (!width || !height) return;
     if (hudBoxesDirty) refreshHudCache();
 
-    const stage = STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition).stageIdx];
-    const stageSet = new Set(stage?.pinParts || []);
-    const meshes = meshMaps.get(activeScale);
+    const key = activeKey();
+    const stageSet = key.startsWith('type:')
+      ? new Set(getNeuronType(activeNeuronType).pinParts || [])
+      : new Set(STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition).stageIdx]?.pinParts || []);
+    const meshes = meshMaps.get(key);
     const dueOcclude = nowMs - lastOccludeCheck > 180;
     let candidates = null;
     if (dueOcclude && meshes) {
@@ -1679,7 +1866,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   }
 
   function framePart(name) {
-    const mesh = meshMaps.get(activeScale)?.get(name);
+    const mesh = meshMaps.get(activeKey())?.get(name);
     if (!mesh) return;
     const box = new THREE.Box3().setFromObject(mesh);
     const center = box.getCenter(new THREE.Vector3());
@@ -1699,7 +1886,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     const now = performance.now();
     if (now - lastHoverMs < 40 || e.buttons) return;
     lastHoverMs = now;
-    const meshes = meshMaps.get(activeScale);
+    const meshes = meshMaps.get(activeKey());
     if (!meshes) return;
     const rect = canvas.getBoundingClientRect();
     scratchNdc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
@@ -1711,7 +1898,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       canvas.style.cursor = hoveredPart ? 'pointer' : 'grab';
       applySelectionStyling();
     }
-    if (hoveredPart && !quizTarget) {
+    if (hoveredPart && !quizTarget && !blindTypeMode) {
       hoverTip.hidden = false;
       hoverTip.textContent = STUDIO_PARTS[hoveredPart].title;
       hoverTip.style.transform = `translate(${Math.min(rect.width - 180, e.clientX - rect.left + 14)}px, ${Math.max(8, e.clientY - rect.top - 28)}px)`;
@@ -1740,12 +1927,13 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   canvas.addEventListener('pointerup', e => {
     canvas.style.cursor = hoveredPart ? 'pointer' : 'grab';
     if (performance.now() - downTime > 380 || Math.hypot(e.clientX - pointerDown[0], e.clientY - pointerDown[1]) > 6) return;
-    const meshes = meshMaps.get(activeScale);
+    const meshes = meshMaps.get(activeKey());
     if (!meshes) return;
     const rect = canvas.getBoundingClientRect();
     scratchNdc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
     pickRay.setFromCamera(scratchNdc, camera);
     const hit = pickRay.intersectObjects([...meshes.values()].filter(m => m.visible), false)[0];
+    if (blindTypeMode) return;
     if (quizTarget) {
       if (hit && STUDIO_PARTS[hit.object.name]) callbacks.onQuizPick?.(hit.object.name);
       return;
@@ -1774,7 +1962,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       bloomPass?.resolution.set(w, h);
     }
     hudBoxesDirty = true;
-    if (!disposed && models.has(activeScale)) renderFrame();
+    if (!disposed && models.has(activeKey())) renderFrame();
   }
   const ro = new ResizeObserver(resize);
   ro.observe(viewport);
@@ -1817,16 +2005,52 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       return s0;
     },
     async switchScale(scaleId) {
-      await ensureScale(scaleId);
+      const targetKey = (scaleId === 'cell' && activeNeuronType !== 'multipolar') ? `type:${activeNeuronType}` : scaleId;
+      await ensureScale(targetKey);
       if (disposed) return;
       setActiveScale(scaleId);
-      const meta = STUDIO_SCALES.find(s => s.id === scaleId);
-      if (meta) focusCamera(meta.camera, meta.target);
+      if (targetKey.startsWith('type:')) {
+        const tMeta = getNeuronType(activeNeuronType);
+        focusCamera(tMeta.camera, tMeta.target);
+      } else {
+        const meta = STUDIO_SCALES.find(s => s.id === scaleId);
+        if (meta) focusCamera(meta.camera, meta.target);
+      }
     },
+    async switchNeuronType(typeId) {
+      const meta = getNeuronType(typeId);
+      activeNeuronType = meta.id;
+      neuronSubMode = 0;
+      selectedPart = null;
+      isolatedPart = null;
+      const targetKey = meta.id === 'multipolar' ? 'cell' : `type:${meta.id}`;
+      await ensureScale(targetKey);
+      if (disposed) return;
+      setActiveScale('cell', true);
+      focusCamera(meta.camera, meta.target);
+      callbacks.onTypeChange?.(meta.id);
+    },
+    setNeuronSubMode(idx) {
+      neuronSubMode = Math.max(0, Number(idx) || 0);
+      applySelectionStyling();
+    },
+    setBlindTypeMode(enabled) {
+      blindTypeMode = Boolean(enabled);
+      if (blindTypeMode) {
+        selectedPart = null;
+        isolatedPart = null;
+      }
+      applySelectionStyling();
+      updatePins(performance.now());
+    },
+    getActiveNeuronType() { return activeNeuronType; },
     async goToStage(stage, snapCamera = true) {
+      if (stage.scale === 'cell' && activeNeuronType !== 'multipolar') {
+        activeNeuronType = 'multipolar';
+      }
       await ensureScale(stage.scale);
       if (disposed) return;
-      if (activeScale !== stage.scale) setActiveScale(stage.scale);
+      if (activeScale !== stage.scale || !models.get(stage.scale)?.visible) setActiveScale(stage.scale);
       if (snapCamera || autoFollow) focusCamera(stage.camera.pos, stage.camera.target);
       applySelectionStyling();
     },
@@ -1865,7 +2089,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     },
     setExploded(val) {
       explodeAmount = Math.max(0, Math.min(1, Number(val) || 0));
-      applyExplode(activeScale);
+      applyExplode(activeKey());
     },
     setQuizTarget(partName) {
       quizTarget = partName || null;
@@ -1901,6 +2125,12 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       return Boolean(isolatedPart);
     },
     resetView() {
+      const key = activeKey();
+      if (key.startsWith('type:')) {
+        const meta = getNeuronType(activeNeuronType);
+        focusCamera(meta.camera, meta.target);
+        return;
+      }
       const stage = STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition).stageIdx];
       if (!labState && autoFollow && stage && activeScale === stage.scale) {
         focusCamera(stage.camera.pos, stage.camera.target);
@@ -1910,7 +2140,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       }
     },
     partsForActiveScale() {
-      const meshes = meshMaps.get(activeScale);
+      const meshes = meshMaps.get(activeKey());
       if (!meshes) return [];
       return [...meshes.keys()].filter(k => STUDIO_PARTS[k]).map(k => ({ id: k, ...STUDIO_PARTS[k] }));
     },

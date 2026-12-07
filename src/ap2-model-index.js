@@ -88,6 +88,13 @@ const layerSections={heart:'19.1',arteries:'20.5',cns:'13.2',gut:'17.10',skin:'1
 export function structureIndex(){
   return [
     {title:'3D Neuron Studio · complete signal & synapse animation',kind:'Interactive animation studio',terms:'neuron studio action potential depolarization repolarization refractory period saltatory conduction myelin nodes of Ranvier chemical synapse exocytosis ion channels',section:'12.4',route:'neuron'},
+    {title:'Pseudounipolar DRG sensory neuron (3D)',kind:'Interactive animation studio',terms:'pseudounipolar unipolar sensory afferent dorsal root ganglion DRG T junction satellite glial cells mechanoreceptor distal trigger zone soma bypass',section:'12.2',route:'neuron/type/pseudounipolar'},
+    {title:'Bipolar retinal & olfactory neuron (3D)',kind:'Interactive animation studio',terms:'bipolar neuron retina olfactory epithelium spiral ganglion vestibular graded potential Muller supporting glia special sensory',section:'12.2',route:'neuron/type/bipolar'},
+    {title:'Anaxonic retinal amacrine neuron (3D)',kind:'Interactive animation studio',terms:'anaxonic neuron amacrine retina olfactory bulb granule no axon graded electrotonic cable decay dendrodendritic lateral inhibition',section:'12.2',route:'neuron/type/anaxonic'},
+    {title:'Cortical pyramidal neuron & oligodendrocyte (3D)',kind:'Interactive animation studio',terms:'pyramidal neuron Betz cell layer V cerebral cortex upper motor neuron UMN apical dendrite tuft basal skirt oligodendrocyte CNS myelin',section:'13.2',route:'neuron/type/pyramidal'},
+    {title:'Cerebellar Purkinje neuron (3D)',kind:'Interactive animation studio',terms:'Purkinje neuron cell cerebellum planar dendritic arbor parallel fibers climbing fiber complex spike GABAergic inhibitory',section:'13.2',route:'neuron/type/purkinje'},
+    {title:'Unmyelinated local basket interneuron & astrocyte (3D)',kind:'Interactive animation studio',terms:'interneuron basket cell stellate local circuit continuous conduction unmyelinated axon astrocyte CNS GABA glycine reflex',section:'12.3',route:'neuron/type/interneuron'},
+    {title:'Autonomic postganglionic varicose C-fiber (3D)',kind:'Interactive animation studio',terms:'autonomic postganglionic C fiber Remak Schwann cell unmyelinated en passant varicosities smooth muscle sympathetic parasympathetic norepinephrine',section:'15.1',route:'neuron/type/autonomic'},
     ...Object.entries(bodyStructures).map(([id,[layer,title,terms]])=>({title,kind:'On the body',terms,section:bodySections[id]||layerSections[layer]||'17.1',route:'ap2-body/'+id})),
     ...specimens,
     ...figures.map(f=>({title:f.title,kind:figureKind(f),terms:f.alt,section:f.section,route:'ap2-lesson-'+f.section+'/figures/'+f.figure}))

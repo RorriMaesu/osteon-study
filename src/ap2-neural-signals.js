@@ -43,7 +43,10 @@ function synapse(mode,step){
 export function renderNeuralSignal(id){
   if(id==='12.4')return renderConduction(signals[id].modes);
   const s=signals[id];if(!s)return '';
-  return '<section class="neuro-signal" data-process="'+id+'"><h3>'+s.title+'</h3><div class="course-actions"><label>Compare <select data-mode>'+s.modes.map((m,i)=>'<option value="'+i+'">'+m.name+'</option>').join('')+'</select></label><button type="button" data-step-back aria-label="Previous stage">←</button><button type="button" data-step-next aria-label="Next stage">→</button><button type="button" data-play-signal>Play sequence</button></div><svg viewBox="0 0 280 116" role="img"></svg><p data-process-caption aria-live="polite"></p></section>';
+  const studioLinks=id==='12.2'
+    ? '<div class="course-actions"><a class="course-link course-primary" href="#neuron/type/pseudounipolar">3D Pseudounipolar (DRG) ↗</a><a class="course-link" href="#neuron/type/bipolar">3D Bipolar ↗</a><a class="course-link" href="#neuron/type/anaxonic">3D Anaxonic ↗</a><a class="course-link" href="#neuron/type/pyramidal">3D Pyramidal (Oligodendrocyte) ↗</a><a class="course-link" href="#neuron/type/purkinje">3D Purkinje ↗</a><a class="course-link" href="#neuron/type/interneuron">3D Interneuron ↗</a><a class="course-link" href="#neuron/type/autonomic">3D Autonomic C-Fiber ↗</a></div>'
+    : '';
+  return '<section class="neuro-signal" data-process="'+id+'"><h3>'+s.title+'</h3><div class="course-actions"><label>Compare <select data-mode>'+s.modes.map((m,i)=>'<option value="'+i+'">'+m.name+'</option>').join('')+'</select></label><button type="button" data-step-back aria-label="Previous stage">←</button><button type="button" data-step-next aria-label="Next stage">→</button><button type="button" data-play-signal>Play sequence</button></div><svg viewBox="0 0 280 116" role="img"></svg><p data-process-caption aria-live="polite"></p>'+studioLinks+'</section>';
 }
 export function mountNeuralSignal(root,id){
   const panel=root?.querySelector('[data-process="'+id+'"]');if(!panel||panel.dataset.ready)return;

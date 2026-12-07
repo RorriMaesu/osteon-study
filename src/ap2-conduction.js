@@ -9,7 +9,7 @@ export function renderConduction(modes){
     '<div data-conduction-tracks></div><p data-conduction-status role="status"></p><div data-conduction-tools hidden><label>Inspect both wavefronts at <output data-clock></output> <input type="range" data-time min="0" step=".25" value="0"></label> <button type="button" data-play-conduction>Play</button>'+
     '<div class="ap2-table-wrap"><table><caption>Arrival time in simulated milliseconds</caption><thead><tr><th>Axon</th><th>Electrode A</th><th>Electrode B</th></tr></thead><tbody data-arrivals></tbody></table></div>'+
     '<label>Measured myelinated speed (m/s) <input data-speed type="number" inputmode="decimal" step="any" min="0"></label> <button type="button" data-check-speed>Check speed</button><p data-speed-note role="status"></p>'+
-    '<details><summary>Follow the membrane events</summary>'+modes.map(m=>'<h4>'+m.name+'</h4><ol>'+m.notes.map(n=>'<li>'+n+'</li>').join('')+'</ol>').join('')+'</details></div><p><a class="course-link course-primary" href="#neuron/stage/saltatory-conduction">Watch 3D saltatory conduction in Neuron Studio ↗</a></p></section>';
+    '<details><summary>Follow the membrane events</summary>'+modes.map(m=>'<h4>'+m.name+'</h4><ol>'+m.notes.map(n=>'<li>'+n+'</li>').join('')+'</ol>').join('')+'</details></div><p class="course-actions"><a class="course-link course-primary" href="#neuron/stage/saltatory-conduction">Watch 3D saltatory conduction in Neuron Studio ↗</a> <a class="course-link" href="#neuron/type/interneuron">Compare 3D unmyelinated continuous conduction ↗</a></p></section>';
 }
 
 function tracks(mm,time){
