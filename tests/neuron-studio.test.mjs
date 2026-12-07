@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm';
 import { Box3, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  STUDIO_CONDITIONS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
-  sampleElectrophysiology, stageIndexAt
+  STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  createHodgkinHuxleyLab, sampleElectrophysiology, stageIndexAt
 } from '../src/neuron-studio-data.js';
 import { structureIndex } from '../src/ap2-model-index.js';
 import { renderNeuralRegion } from '../src/ap2-neural-regions.js';
@@ -151,22 +151,73 @@ test('all three Blender 4.5 neuron studio GLBs load with valid geometry, morph t
     }
   }
 
-  // Verify cell axon centerline, nodes, axoplasm core, juxtaparanodal Kv, and soma/nucleus containment
+  // Verify glTF 2.0 index-width validity, zero degenerate triangles, and linear vertex color fidelity
+  const vA = new Vector3(), vB = new Vector3(), vC = new Vector3(), e1 = new Vector3(), e2 = new Vector3();
+  for (const [scaleId, res] of loaded) {
+    for (const gm of res.gltfJson.meshes || []) {
+      for (const prim of gm.primitives || []) {
+        const posAcc = res.gltfJson.accessors[prim.attributes.POSITION];
+        assert.ok(posAcc.count < 55000, `${scaleId}/${gm.name} exceeds 55k vertex budget (${posAcc.count})`);
+        if (prim.indices !== undefined && posAcc.count > 65535) {
+          assert.equal(res.gltfJson.accessors[prim.indices].componentType, 5125, `${scaleId}/${gm.name} >65535 verts must use UINT32 indices`);
+        }
+      }
+    }
+    for (const [name, mesh] of res.meshes) {
+      const pos = mesh.geometry.getAttribute('position');
+      const idx = mesh.geometry.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      let degen = 0;
+      for (let t = 0; t < triCount; t++) {
+        const a = idx ? idx.getX(t * 3) : t * 3;
+        const b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+        const c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        vA.fromBufferAttribute(pos, a);
+        vB.fromBufferAttribute(pos, b);
+        vC.fromBufferAttribute(pos, c);
+        if (e1.subVectors(vB, vA).cross(e2.subVectors(vC, vA)).lengthSq() < 1e-20) degen++;
+      }
+      assert.equal(degen, 0, `${scaleId}/${name} has ${degen} degenerate zero-area triangles`);
+    }
+  }
+  const avgColorLum = mesh => {
+    const col = mesh.geometry.getAttribute('color');
+    assert.ok(col, `${mesh.name} missing COLOR_0`);
+    let sum = 0;
+    for (let i = 0; i < col.count; i++) {
+      sum += 0.2126 * col.getX(i) + 0.7152 * col.getY(i) + 0.0722 * col.getZ(i);
+    }
+    return sum / col.count;
+  };
+  assert.ok(avgColorLum(loaded.get('cell').meshes.get('Cell_body_Soma')) > 0.22, 'Soma vertex colors must not be double-linearized');
+  assert.ok(avgColorLum(loaded.get('cell').meshes.get('Nucleolus')) > 0.14, 'Nucleolus vertex colors must not be double-linearized');
+  assert.ok(avgColorLum(loaded.get('membrane').meshes.get('Phospholipid_bilayer_tails')) > 0.18, 'Bilayer tail vertex colors must not be double-linearized');
+
+  // Verify cell axon centerline, dendrite_paths, strict UVWave bounds, nodes, internode2_x, axoplasm core, and soma/nucleus containment
   const cell = loaded.get('cell').meshes;
   assert.ok(cell.get('Axon_axolemma').userData.axon_path?.length >= 60);
+  assert.ok(cell.get('Dendrites').userData.dendrite_paths?.length >= 4, 'Dendrites export curved dendrite_paths');
+  const dendUv1 = cell.get('Dendrites').geometry.getAttribute('uv1');
+  assert.ok(dendUv1, 'Dendrites export UVWave (uv1)');
+  let maxDendU = 0;
+  for (let i = 0; i < dendUv1.count; i++) maxDendU = Math.max(maxDendU, dendUv1.getX(i));
+  assert.ok(maxDendU <= 0.26, `Dendrite UVWave must stay <= 0.26 to prevent AIS bleed (got ${maxDendU.toFixed(3)})`);
   assert.equal(cell.get('Nodes_of_Ranvier').userData.node_centers?.length, 9);
+  assert.equal(cell.get('Nodes_of_Ranvier').userData.node_wave_u?.length, 3, 'Nodes export exact node_wave_u positions');
+  assert.equal(cell.get('Myelin_sheath').userData.internode2_x?.length, 2, 'Myelin exports internode2_x peel range');
   assert.ok(cell.has('Axoplasm_core'), 'Cell includes semitransparent axoplasm core');
   assert.ok(cell.has('Juxtaparanodal_K_channels'), 'Cell includes juxtaparanodal Kv channels');
   const somaBox = new Box3().setFromObject(cell.get('Cell_body_Soma'));
   const nucleusCenter = new Box3().setFromObject(cell.get('Nucleus')).getCenter(new Vector3());
   assert.ok(somaBox.containsPoint(nucleusCenter), 'Nucleus lies inside Soma cutaway');
 
-  // Verify morph targets & dual morph-tracking anchors on Nav/Kv VSD-iris, Pump E2, Nav h-gate, fusing vesicle, and receptors
+  // Verify morph targets, fluid bilayer lattice exports, and dual morph-tracking anchors
   const mem = loaded.get('membrane').meshes;
   const navCh = mem.get('Voltage_gated_Na_channel');
   const kvCh = mem.get('Voltage_gated_K_channel');
   const pumpRocker = mem.get('NaK_pump_rocker');
   const pumpBody = mem.get('Na_K_ATPase_pump');
+  assert.ok(mem.get('Phospholipid_bilayer_heads').userData.lipid_instances?.length >= 300, 'Membrane exports GPU fluid lipid_instances');
   assert.ok(navCh.morphTargetDictionary?.Activate !== undefined, 'Nav channel has S4/S6 Activate morph');
   assert.ok(kvCh.morphTargetDictionary?.Activate !== undefined, 'Kv channel has S4/S6 Activate morph');
   assert.ok(pumpRocker.morphTargetDictionary?.E2_Outward !== undefined, 'Pump rocker has E2_Outward conformational morph');
@@ -180,6 +231,10 @@ test('all three Blender 4.5 neuron studio GLBs load with valid geometry, morph t
   const fusing = syn.get('Fusing_synaptic_vesicle');
   assert.ok(fusing.morphTargetDictionary?.Exocytosis !== undefined, 'Fusing vesicle has Exocytosis morph');
   assert.equal(fusing.userData.pin_anchor_morph?.length, 3, 'Fusing vesicle exports morph-pose pin_anchor_morph');
+  assert.ok(syn.get('Voltage_gated_Ca_channels').morphTargetDictionary?.Activate !== undefined, 'Cav channels have Activate morph');
+  assert.ok(syn.get('SNARE_complexes').morphTargetDictionary?.Zipper !== undefined, 'SNARE complexes have Zipper morph');
+  assert.ok(syn.get('Presynaptic_terminal').userData.pre_lipid_instances?.length >= 150, 'Synapse exports pre_lipid_instances');
+  assert.ok(syn.get('Postsynaptic_membrane').userData.post_lipid_instances?.length >= 150, 'Synapse exports post_lipid_instances');
   assert.ok(syn.has('Astrocytic_process'), 'Synapse includes perisynaptic astrocyte process');
   assert.equal(syn.get('Astrocytic_process').userData.eaat_sites?.length, 9, 'Astrocyte exports 3 EAAT sites');
   assert.equal(syn.get('SNARE_complexes').userData.synaptotagmin_sites?.length, 6, 'SNARE complex exports synaptotagmin sites');
@@ -253,6 +308,70 @@ test('electrophysiology curves are C1 smooth, obey threshold, refractory gating,
   const inhibPost = sampleElectrophysiology(0.92, 'inhibitory');
   assert.equal(inhibPost.synapticRelease, true);
   assert.ok(inhibPost.receptorOpen > 0.5 && inhibPost.vm < -72);
+});
+
+test('neuropharmacology blockers and live Hodgkin-Huxley ODE sandbox behave biophysically', () => {
+  assert.equal(STUDIO_DRUGS.length, 7);
+
+  // TTX abolishes Nav conductance and spike firing
+  const ttxSpike = sampleElectrophysiology(0.45, 'normal', { drug: 'ttx' });
+  assert.ok(ttxSpike.gNa < 0.05 && ttxSpike.vm < -50 && ttxSpike.firesSpike === false);
+
+  // TEA blocks Kv efflux and broadens repolarization
+  const normRepol = sampleElectrophysiology(0.555, 'normal');
+  const teaRepol = sampleElectrophysiology(0.555, 'normal', { drug: 'tea' });
+  assert.ok(teaRepol.gK < 0.25 && teaRepol.vm > normRepol.vm + 15);
+
+  // Ouabain gradually depolarizes resting membrane potential
+  const ouaRest = sampleElectrophysiology(0.05, 'normal', { drug: 'ouabain' });
+  assert.ok(ouaRest.vm > -62);
+
+  // Botulinum toxin preserves Ca2+ influx but blocks SNARE exocytosis
+  const botox = sampleElectrophysiology(0.85, 'normal', { drug: 'botulinum' });
+  assert.ok(botox.gCa > 0.2 && botox.vesicleFusion === 0);
+
+  // CNQX permits exocytosis but competitively blocks postsynaptic receptor opening
+  const cnqx = sampleElectrophysiology(0.91, 'normal', { drug: 'cnqx' });
+  assert.ok(cnqx.vesicleFusion > 0.1 && cnqx.receptorOpen === 0);
+
+  // AChE inhibitor sustains cleft transmitter & prolonged receptor opening late in Stage 8
+  const achei = sampleElectrophysiology(0.985, 'normal', { drug: 'achei' });
+  assert.ok(achei.receptorOpen > 0.45);
+
+  // Live Hodgkin-Huxley ODE solver: rest -> suprathreshold spike -> TTX block -> myelin peel block
+  const lab = createHodgkinHuxleyLab();
+  const idle = lab.step(0.016);
+  assert.ok(idle.vm > -73 && idle.vm < -67, `HH rest Vm expected ~-70 mV, got ${idle.vm}`);
+
+  lab.injectEpsp(18.0);
+  let peakVm = -100;
+  let launchedWave = false;
+  for (let i = 0; i < 60; i++) {
+    const f = lab.step(0.016);
+    if (f.vm > peakVm) peakVm = f.vm;
+    if (f.waveFrontU > 0.35) launchedWave = true;
+  }
+  assert.ok(peakVm > 10, `Expected HH suprathreshold action potential > +10 mV, got ${peakVm.toFixed(1)}`);
+  assert.ok(launchedWave, 'Expected HH action potential to launch axonal propagation wave');
+
+  // TTX blocks HH firing
+  lab.reset();
+  lab.setDrug('ttx');
+  lab.injectEpsp(18.0);
+  let ttxPeak = -100;
+  for (let i = 0; i < 40; i++) ttxPeak = Math.max(ttxPeak, lab.step(0.016).vm);
+  assert.ok(ttxPeak < -35, `Expected TTX to block HH action potential, got peak ${ttxPeak.toFixed(1)}`);
+
+  // Myelin peel >= 0.72 blocks propagated wave at Internode 2
+  lab.reset();
+  lab.setDrug('none');
+  lab.setMyelinPeel(0.85);
+  lab.injectEpsp(18.0);
+  let sawBlock = false;
+  for (let i = 0; i < 120; i++) {
+    if (lab.step(0.016).waveBlocked) sawBlock = true;
+  }
+  assert.ok(sawBlock, 'Expected 85% myelin peel to trigger conduction block in HH sandbox');
 });
 
 test('Neuron Studio is wired into top-level navigation, A&P II menus, Chapter 12 lessons, and model index', async () => {

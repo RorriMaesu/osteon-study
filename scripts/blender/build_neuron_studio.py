@@ -1,19 +1,32 @@
-"""Build three studio-grade, UV-mapped, PBR-textured 3D Neuron Studio scenes in Blender 4.5 LTS.
+"""Build three publication-grade, UV-mapped, PBR-textured 3D Neuron Studio scenes in Blender 4.5 LTS.
 
 Usage:
   blender --background --disable-autoexec --python-exit-code 1 --python scripts/blender/build_neuron_studio.py -- <output_dir> [backup_dir]
 
-Key realism & animation features baked into the three Draco-compressed GLBs:
-  1. neuron-studio-cell.glb     -- Seamlessly wall-anchored dendrites, cristae mitochondria with inner
-                                   matrix contrast, cisternal Nissl/Golgi, nodal Nav vs juxtaparanodal Kv,
-                                   translucent Axoplasm_core matrix, spiral myelin + paranodal loops
-  2. neuron-studio-membrane.glb -- Silky non-wood lipid_tail PBR, chamfered hydrophobic core, two-tone
-                                   S1-S4 VSD vs S5-S6 pore helices, recessed ATPase pocket, S6 bundle-crossing
-                                   flaps, morph-tracked IFMT h-gate collar & dual pin_anchors
-  3. neuron-studio-synapse.glb  -- Three-tone membrane/head/tail active zone & spine bilayers, packed cargo
-                                   vesicles, 4-helix SNAREs + synaptotagmin sites, omega fusion vesicle,
-                                   cupped Astrocytic_process lamellipodium with cleft-facing EAATs,
-                                   agonist pocket binding_sites & surface-verified pin_anchors
+Key realism, biophysical accuracy, and glTF 2.0 integrity features:
+  - Single-pass linear vertex colors (zero double-linearization darkening)
+  - Zero degenerate pole triangles (true pole triangle fans + rounded 8-gon membrane sacs)
+  - Compact 256x256 biological cellular PBR normal/roughness maps (zero zebra stripes)
+  - Every mesh strictly < 35,000 verts (100% glTF 2.0 UINT16/UINT32 spec-valid)
+  1. neuron-studio-cell.glb     -- Seamless X-axis cutaway Soma->Hillock->AIS->Axolemma continuum,
+                                   non-intersecting chromatin Nucleus/Nucleolus, pillowed Nissl & Golgi,
+                                   rounded-cristae Mitochondria, behind-nucleus smooth Microtubules,
+                                   multi-order Rall-tapered Dendrites + diverse spines + external boutons,
+                                   true Archimedean spiral Myelin + correctly-oriented paranodal loops,
+                                   continuous Schwann cytoplasmic collar, seamless cutaway hero bouton,
+                                   strict per-structure geodesic UVWave + exact node_wave_u export.
+  2. neuron-studio-membrane.glb -- Cutaway fluid lipid border + exported instance lattice for GPU-instanced
+                                   undulating bilayer (zero lipid/protein collisions, bonded glycocalyx),
+                                   cryo-EM cutaway protein envelopes, biophysically accurate dimeric K2P
+                                   leak channel (with extracellular cap, zero VSDs), 4-domain Nav & Kv
+                                   with Activate S4/S6 iris morphs & curved-dock IFMT h-gate, authentic
+                                   10-TM + beta-cap + A/P/N hinged Na+/K+ ATPase pump.
+  3. neuron-studio-synapse.glb  -- Continuous double-leaflet bouton & spine cutaways + GPU lipid lattice,
+                                   true double-walled Fusing_synaptic_vesicle with seamless omega-pore
+                                   morph (fresh UVs, closed top dome, flush active-zone lip), origin-centered
+                                   morph-zippering SNARE_complexes + Synaptotagmin C2AB, morph-opening
+                                   cryo-EM Cav channels, tetrameric Y-shaped clamshell-closing receptors,
+                                   globular ColQ cleft enzymes, cupped organic Astrocytic_process + EAATs.
 """
 
 import datetime
@@ -66,13 +79,19 @@ def srgb_to_linear(c):
     return c / 12.92 if c < 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
-def hex_to_linear(hex_str):
+def hex_to_srgb(hex_str):
+    """Return sRGB [0, 1] RGB tuple (for Blender BYTE_COLOR bmesh storage)."""
     h = hex_str.lstrip("#")
-    return tuple(srgb_to_linear(int(h[i:i + 2], 16) / 255.0) for i in (0, 2, 4))
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def hex_to_linear(hex_str):
+    """Return linear [0, 1] RGB tuple (for Principled BSDF & color_attributes.color)."""
+    return tuple(srgb_to_linear(c) for c in hex_to_srgb(hex_str))
 
 
 # ==============================================================================
-# TISSUE-SPECIFIC PROCEDURAL PBR TEXTURE ATLASES (NUMPY + PACKED)
+# COMPACT BIOLOGICAL CELLULAR PBR TEXTURE ATLASES (256x256, NO ZEBRA STRIPES)
 # ==============================================================================
 def _tileable_fbm(res, base_freq, octaves=4, seed=1.0, aniso_x=1.0, aniso_y=1.0):
     lin = np.linspace(0.0, 2.0 * np.pi, res, endpoint=False, dtype=np.float32)
@@ -94,10 +113,28 @@ def _tileable_fbm(res, base_freq, octaves=4, seed=1.0, aniso_x=1.0, aniso_y=1.0)
     return (h - h.min()) / max(1e-5, float(h.max() - h.min()))
 
 
+def _tileable_worley(res, cells=10, seed=1.0):
+    """Fast vectorized tileable cellular Worley distance field for organic biological dimpling."""
+    rng = np.random.default_rng(int(seed * 13371))
+    pts = rng.uniform(0.0, 1.0, size=(cells, 2)).astype(np.float32)
+    lin = np.linspace(0.0, 1.0, res, endpoint=False, dtype=np.float32)
+    yy, xx = np.meshgrid(lin, lin, indexing="ij")
+    dmin = np.full((res, res), 1e6, dtype=np.float32)
+    for px, py in pts:
+        dx = np.abs(xx - px)
+        dx = np.minimum(dx, 1.0 - dx)
+        dy = np.abs(yy - py)
+        dy = np.minimum(dy, 1.0 - dy)
+        d2 = dx * dx + dy * dy
+        dmin = np.minimum(dmin, d2)
+    d = np.sqrt(dmin)
+    return 1.0 - np.clip(d / max(1e-5, float(d.max())), 0.0, 1.0)
+
+
 def _height_to_normal_rgba(height, bump_strength=1.0):
     gy, gx = np.gradient(height)
-    nx = -gx * bump_strength * height.shape[0] * 0.08
-    ny = -gy * bump_strength * height.shape[1] * 0.08
+    nx = -gx * bump_strength * height.shape[0] * 0.065
+    ny = -gy * bump_strength * height.shape[1] * 0.065
     nz = np.ones_like(nx)
     inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz)
     rgba = np.empty((height.shape[0], height.shape[1], 4), dtype=np.float32)
@@ -108,36 +145,35 @@ def _height_to_normal_rgba(height, bump_strength=1.0):
     return rgba
 
 
-def ensure_pbr_texture_pack(kind, rough_min=0.28, rough_max=0.52):
+def ensure_pbr_texture_pack(kind, rough_min=0.28, rough_max=0.46):
     if kind in _TEX_CACHE:
         return _TEX_CACHE[kind]
 
-    res = 512 if kind in ("protein", "organelle") else 256
+    res = 256
     if kind == "membrane":
-        h1 = _tileable_fbm(res, 4, octaves=3, seed=1.1)
-        h2 = _tileable_fbm(res, 11, octaves=2, seed=2.7)
-        height = np.clip(0.72 * h1 + 0.28 * h2, 0.0, 1.0)
-        bump = 0.50  # hydrated biological skin
+        h_fbm = _tileable_fbm(res, 4, octaves=3, seed=1.1)
+        h_cell = _tileable_worley(res, cells=22, seed=2.3)
+        height = np.clip(0.68 * h_fbm + 0.32 * h_cell, 0.0, 1.0)
+        bump = 0.34
     elif kind == "lipid_tail":
-        h1 = _tileable_fbm(res, 3, octaves=3, seed=9.1, aniso_x=0.7, aniso_y=2.2)
-        height = h1
-        bump = 0.36  # silky hydrocarbon gleam
+        height = _tileable_fbm(res, 3, octaves=3, seed=9.1, aniso_x=0.8, aniso_y=2.0)
+        bump = 0.22
     elif kind == "myelin":
-        h1 = _tileable_fbm(res, 5, octaves=3, seed=3.4, aniso_x=3.2, aniso_y=0.9)
-        lin = np.linspace(0.0, 2.0 * np.pi, res, endpoint=False, dtype=np.float32)
-        stripes = 0.5 + 0.5 * np.sin(lin[:, None] * 14.0 + h1 * 1.2)
-        height = np.clip(0.54 * h1 + 0.46 * stripes, 0.0, 1.0)
-        bump = 0.84
+        # Smooth pearlescent longitudinal lamellar texture (NO repetitive zebra stripes!)
+        h1 = _tileable_fbm(res, 3, octaves=3, seed=3.4, aniso_x=0.7, aniso_y=2.4)
+        h2 = _tileable_fbm(res, 7, octaves=2, seed=4.9, aniso_x=1.0, aniso_y=1.6)
+        height = np.clip(0.76 * h1 + 0.24 * h2, 0.0, 1.0)
+        bump = 0.28
     elif kind == "organelle":
-        h1 = _tileable_fbm(res, 6, octaves=4, seed=5.2)
-        ridge = 1.0 - np.abs(2.0 * h1 - 1.0)
-        height = np.clip(0.48 * h1 + 0.52 * ridge, 0.0, 1.0)
-        bump = 0.96
-    else:  # "protein" — fine hydrated polypeptide micro-relief
-        h1 = _tileable_fbm(res, 8, octaves=4, seed=7.8, aniso_x=1.4, aniso_y=1.1)
-        h2 = _tileable_fbm(res, 18, octaves=2, seed=11.3)
-        height = np.clip(0.74 * h1 + 0.26 * h2, 0.0, 1.0)
-        bump = 0.88
+        h1 = _tileable_fbm(res, 5, octaves=3, seed=5.2)
+        h_cell = _tileable_worley(res, cells=30, seed=6.7)
+        height = np.clip(0.55 * h1 + 0.45 * h_cell, 0.0, 1.0)
+        bump = 0.50
+    else:  # "protein" — fine globular cryo-EM solvent-excluded polypeptide relief
+        h1 = _tileable_fbm(res, 6, octaves=3, seed=7.8)
+        h_cell = _tileable_worley(res, cells=42, seed=11.3)
+        height = np.clip(0.52 * h1 + 0.48 * h_cell, 0.0, 1.0)
+        bump = 0.48
 
     norm_rgba = _height_to_normal_rgba(height, bump_strength=bump)
     norm_img = bpy.data.images.new(f"tex_{kind}_norm", res, res, alpha=False)
@@ -145,7 +181,7 @@ def ensure_pbr_texture_pack(kind, rough_min=0.28, rough_max=0.52):
     norm_img.pixels.foreach_set(norm_rgba.ravel())
     norm_img.pack()
 
-    rough_vals = rough_min + (rough_max - rough_min) * (1.0 - 0.65 * height)
+    rough_vals = rough_min + (rough_max - rough_min) * (1.0 - 0.62 * height)
     rough_rgba = np.empty((res, res, 4), dtype=np.float32)
     rough_rgba[:, :, 0] = rough_vals
     rough_rgba[:, :, 1] = rough_vals
@@ -162,7 +198,7 @@ def ensure_pbr_texture_pack(kind, rough_min=0.28, rough_max=0.52):
 
 def make_material(name, hex_color, kind="membrane", rough_min=0.28, rough_max=0.46,
                   metallic=0.0, alpha=1.0, emission_hex=None, emission_strength=0.0,
-                  normal_strength=0.20, use_vcol=True):
+                  normal_strength=0.18, use_vcol=True):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -207,6 +243,7 @@ def make_material(name, hex_color, kind="membrane", rough_min=0.28, rough_max=0.
 
 
 def _col_layer(bm):
+    """BYTE_COLOR layer in bmesh stores sRGB [0,1]; helpers MUST pass hex_to_srgb() to avoid double-gamma."""
     lay = bm.loops.layers.color.get("Col")
     if lay is None:
         lay = bm.loops.layers.color.new("Col")
@@ -216,7 +253,17 @@ def _col_layer(bm):
     return lay
 
 
-def compute_cavity_ao(mesh_data, strength=0.32):
+def _srgb_rgba(hex_str):
+    return (*hex_to_srgb(hex_str), 1.0) if hex_str else None
+
+
+def _lerp_hex_srgb(hex_a, hex_b, t):
+    t = max(0.0, min(1.0, t))
+    a, b = hex_to_srgb(hex_a), hex_to_srgb(hex_b)
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 1.0)
+
+
+def compute_cavity_ao(mesh_data, strength=0.24):
     """Fast O(V+E) vertex ambient occlusion from local neighbor concavity."""
     n_verts = len(mesh_data.vertices)
     if n_verts == 0:
@@ -237,14 +284,14 @@ def compute_cavity_ao(mesh_data, strength=0.32):
         diff = (nb_sum[i] / nb_cnt[i]) - verts[i].co
         d = diff.dot(verts[i].normal)
         if d > 0.0:
-            ao[i] = max(1.0 - strength, 1.0 - min(1.0, d * 18.0) * strength)
+            ao[i] = max(1.0 - strength, 1.0 - min(1.0, d * 16.0) * strength)
         else:
-            ao[i] = min(1.05, 1.0 + min(0.5, -d * 8.0) * 0.10)
+            ao[i] = min(1.04, 1.0 + min(0.4, -d * 6.0) * 0.08)
     return ao
 
 
-def paint_organic_vcol(mesh_data, base_hex, amp=0.07, freq=5.5, seed=0.0, ao_strength=0.28):
-    """Apply subtle organic color modulation + baked vertex cavity AO, preserving zone colors."""
+def paint_organic_vcol(mesh_data, base_hex, amp=0.055, freq=5.5, seed=0.0, ao_strength=0.22):
+    """Apply subtle organic linear modulation + baked cavity AO (SINGLE linearization only!)."""
     br, bg, bb = hex_to_linear(base_hex)
     layer = mesh_data.color_attributes.get("Col")
     has_existing = layer is not None
@@ -257,12 +304,12 @@ def paint_organic_vcol(mesh_data, base_hex, amp=0.07, freq=5.5, seed=0.0, ao_str
             vi = mesh_data.loops[loop_idx].vertex_index
             v = verts[vi].co
             n1 = math.sin(v.x * freq + seed) * math.cos(v.y * (freq * 1.13) - seed * 0.7) * math.sin(v.z * (freq * 0.91) + seed * 1.3)
-            n2 = 0.45 * math.sin(v.x * freq * 2.4 + v.z * 3.1 + seed * 2.1)
+            n2 = 0.42 * math.sin(v.x * freq * 2.3 + v.z * 3.1 + seed * 2.1)
             ao = ao_vals[vi] if ao_vals else 1.0
             factor = (1.0 + amp * (n1 + n2)) * ao
             if has_existing:
-                c = layer.data[loop_idx].color
-                cr, cg, cb = (c[0], c[1], c[2]) if (c[0] + c[1] + c[2] > 0.002) else (br, bg, bb)
+                c = layer.data[loop_idx].color  # Blender converts stored sRGB byte -> exact linear ONCE
+                cr, cg, cb = (c[0], c[1], c[2]) if (c[3] > 0.05 and (c[0] + c[1] + c[2] > 1e-4)) else (br, bg, bb)
             else:
                 cr, cg, cb = br, bg, bb
             layer.data[loop_idx].color = (
@@ -273,7 +320,7 @@ def paint_organic_vcol(mesh_data, base_hex, amp=0.07, freq=5.5, seed=0.0, ao_str
             )
 
 
-def assign_fallback_planar_uvs(mesh_data, uv_scale=0.9, wave_fn=None):
+def assign_uvs_and_wave(mesh_data, uv_scale=0.9, wave_fn=None):
     uv_main = mesh_data.uv_layers.get("UVMap") or mesh_data.uv_layers.new(name="UVMap")
     uv_wave = mesh_data.uv_layers.get("UVWave") or mesh_data.uv_layers.new(name="UVWave")
     verts = mesh_data.vertices
@@ -283,8 +330,13 @@ def assign_fallback_planar_uvs(mesh_data, uv_scale=0.9, wave_fn=None):
             if uv_main.data[li].uv.length < 1e-7:
                 ax_x, ax_y, ax_z = co.x, co.z, -co.y
                 uv_main.data[li].uv = (ax_x * uv_scale + ax_z * 0.25, ax_y * uv_scale + ax_z * 0.25)
-            wt = wave_fn(Vector((co.x, co.z, -co.y))) if wave_fn else max(0.0, min(1.0, (co.x + 4.1) / 7.7))
-            uv_wave.data[li].uv = (wt, 0.5)
+            # Only overwrite UVWave if not already authored per-loop (or if wave_fn is provided)
+            if wave_fn is not None:
+                wt = wave_fn(Vector((co.x, co.z, -co.y)))
+                uv_wave.data[li].uv = (max(0.0, min(1.0, wt)), 0.5)
+            elif uv_wave.data[li].uv.length < 1e-7:
+                wt = max(0.0, min(1.0, (co.x + 4.1) / 7.7))
+                uv_wave.data[li].uv = (wt, 0.5)
 
 
 def snap_anchor_to_surface(mesh_data, candidate_world_pt, origin_offset=(0.0, 0.0, 0.0)):
@@ -296,17 +348,17 @@ def snap_anchor_to_surface(mesh_data, candidate_world_pt, origin_offset=(0.0, 0.
     return [round(best_bl.x + ox, 4), round(best_bl.z + oy, 4), round(-best_bl.y + oz, 4)]
 
 
-def create_mesh_object(name, bm, mat, label, hex_color, amp=0.07, freq=5.0, seed=0.0,
+def create_mesh_object(name, bm, mat, label, hex_color, amp=0.055, freq=5.0, seed=0.0,
                        smooth=True, part_id=None, extras=None, uv_scale=0.9, wave_fn=None,
-                       snap_anchor=True, origin_offset=(0.0, 0.0, 0.0)):
+                       snap_anchor=True, origin_offset=(0.0, 0.0, 0.0), ao_strength=0.22):
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     mesh_data = bpy.data.meshes.new(name)
     bm.to_mesh(mesh_data)
     bm.free()
     for poly in mesh_data.polygons:
         poly.use_smooth = smooth
-    assign_fallback_planar_uvs(mesh_data, uv_scale=uv_scale, wave_fn=wave_fn)
-    paint_organic_vcol(mesh_data, hex_color, amp=amp, freq=freq, seed=seed)
+    assign_uvs_and_wave(mesh_data, uv_scale=uv_scale, wave_fn=wave_fn)
+    paint_organic_vcol(mesh_data, hex_color, amp=amp, freq=freq, seed=seed, ao_strength=ao_strength)
     mesh_data.materials.append(mat)
     obj = bpy.data.objects.new(name, mesh_data)
     bpy.context.collection.objects.link(obj)
@@ -322,500 +374,33 @@ def create_mesh_object(name, bm, mat, label, hex_color, amp=0.07, freq=5.0, seed
 
 
 # ==============================================================================
-# PROCEDURAL BMESH GEOMETRY HELPERS (UV + ZONE VERTEX COLOR READY)
+# ZERO-DEGENERATE PROCEDURAL BMESH PRIMITIVES (sRGB VCOL + FRESH UV LAYERS)
 # ==============================================================================
 def _uv_layer(bm):
     return bm.loops.layers.uv.get("UVMap") or bm.loops.layers.uv.new("UVMap")
 
 
-def _new_uv_face(bm, uv_lay, verts, uvs, color_rgba=None, col_lay=None):
+def _wave_layer(bm):
+    return bm.loops.layers.uv.get("UVWave") or bm.loops.layers.uv.new("UVWave")
+
+
+def _new_uv_face(bm, uv_lay, verts, uvs, color_rgba=None, col_lay=None, wave_u=None, wave_lay=None):
     try:
+        if len(set(verts)) < 3:
+            return None
         f = bm.faces.new(verts)
         active_col = col_lay or bm.loops.layers.color.get("Col")
         fill = color_rgba if color_rgba is not None else ((0.0, 0.0, 0.0, 0.0) if active_col is not None else None)
-        for loop, uv in zip(f.loops, uvs):
+        for idx, (loop, uv) in enumerate(zip(f.loops, uvs)):
             loop[uv_lay].uv = uv
             if fill is not None and active_col is not None:
                 loop[active_col] = fill
+            if wave_u is not None and wave_lay is not None:
+                wu = wave_u[idx] if isinstance(wave_u, (tuple, list)) else wave_u
+                loop[wave_lay].uv = (max(0.0, min(1.0, wu)), 0.5)
         return f
     except ValueError:
         return None
-
-
-def bm_add_tube(bm, points, radii, rings=16, cap_start=True, cap_end=True, arc=2 * math.pi,
-                uv_u_scale=1.0, uv_v_scale=1.0, hex_tint=None):
-    pts = [Vector(p) for p in points]
-    if len(pts) < 2:
-        return
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm) if hex_tint else None
-    rgba = (*hex_to_linear(hex_tint), 1.0) if hex_tint else None
-    open_arc = arc < 2 * math.pi - 1e-4
-    width = rings + 1 if open_arc else rings
-    ring_verts = []
-    radial = None
-    for j, p in enumerate(pts):
-        tangent = (pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]).normalized()
-        if tangent.length < 1e-7:
-            tangent = Vector((1, 0, 0))
-        if j == 0:
-            ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.92 else Vector((0, 1, 0))
-        else:
-            ref = radial
-            if abs(tangent.dot(ref)) > 0.96:
-                ref = Vector((0, 1, 0)) if abs(tangent.y) < 0.92 else Vector((1, 0, 0))
-        radial = (ref - tangent * tangent.dot(ref)).normalized()
-        perp = tangent.cross(radial).normalized()
-        t = j / (len(pts) - 1)
-        rad = radii(t) if callable(radii) else radii
-        row = []
-        for s in range(width):
-            ang = (math.pi - arc * 0.5 if open_arc else 0.0) + arc * s / rings
-            pos = p + rad * (radial * math.cos(ang) + perp * math.sin(ang))
-            row.append((bm.verts.new(B(pos)), s / rings, t))
-        ring_verts.append(row)
-
-    for j in range(1, len(pts)):
-        r0, r1 = ring_verts[j - 1], ring_verts[j]
-        for s in range(rings):
-            s2 = s + 1 if open_arc else (s + 1) % rings
-            u0 = r0[s][1] * uv_u_scale
-            u1 = ((s + 1) / rings) * uv_u_scale
-            v0 = r0[s][2] * uv_v_scale
-            v1 = r1[s][2] * uv_v_scale
-            _new_uv_face(bm, uv_lay, (r0[s][0], r0[s2][0], r1[s2][0], r1[s][0]),
-                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba, col_lay)
-    if not open_arc:
-        if cap_start:
-            c0 = bm.verts.new(B(pts[0]))
-            r0 = ring_verts[0]
-            for s in range(rings):
-                sn = (s + 1) % rings
-                _new_uv_face(bm, uv_lay, (c0, r0[sn][0], r0[s][0]), ((0.5, 0.5), (0.8, 0.5), (0.5, 0.8)), rgba, col_lay)
-        if cap_end:
-            c1 = bm.verts.new(B(pts[-1]))
-            r1 = ring_verts[-1]
-            for s in range(rings):
-                sn = (s + 1) % rings
-                _new_uv_face(bm, uv_lay, (c1, r1[s][0], r1[sn][0]), ((0.5, 0.5), (0.5, 0.8), (0.8, 0.5)), rgba, col_lay)
-
-
-def bm_add_cutaway_tube_shell(bm, points, outer_radii, inner_radii, rings=20, arc=1.38 * math.pi,
-                              ang_center=math.pi, cap_start=True, cap_end=True, uv_scale=1.2,
-                              hex_outer=None, hex_inner=None):
-    pts = [Vector(p) for p in points]
-    if len(pts) < 2:
-        return
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm) if (hex_outer or hex_inner) else None
-    rgba_o = (*hex_to_linear(hex_outer), 1.0) if hex_outer else None
-    rgba_i = (*hex_to_linear(hex_inner), 1.0) if hex_inner else rgba_o
-    out_rows, in_rows = [], []
-    radial = None
-    for j, p in enumerate(pts):
-        tangent = (pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]).normalized()
-        if tangent.length < 1e-7:
-            tangent = Vector((1, 0, 0))
-        if j == 0:
-            ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.9 else Vector((0, 1, 0))
-        else:
-            ref = radial
-            if abs(tangent.dot(ref)) > 0.96:
-                ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.9 else Vector((0, 1, 0))
-        radial = (ref - tangent * tangent.dot(ref)).normalized()
-        perp = tangent.cross(radial).normalized()
-        t = j / (len(pts) - 1)
-        ro = outer_radii(t) if callable(outer_radii) else outer_radii
-        ri = inner_radii(t) if callable(inner_radii) else inner_radii
-        orow, irow = [], []
-        for s in range(rings + 1):
-            ang = ang_center - arc * 0.5 + arc * (s / rings)
-            dir_r = radial * math.cos(ang) + perp * math.sin(ang)
-            orow.append(bm.verts.new(B(p + dir_r * ro)))
-            irow.append(bm.verts.new(B(p + dir_r * ri)))
-        out_rows.append(orow)
-        in_rows.append(irow)
-
-    for j in range(len(pts) - 1):
-        v0 = (j / (len(pts) - 1)) * uv_scale
-        v1 = ((j + 1) / (len(pts) - 1)) * uv_scale
-        for s in range(rings):
-            u0 = (s / rings) * uv_scale
-            u1 = ((s + 1) / rings) * uv_scale
-            _new_uv_face(bm, uv_lay, (out_rows[j][s], out_rows[j][s + 1], out_rows[j + 1][s + 1], out_rows[j + 1][s]),
-                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba_o, col_lay)
-            _new_uv_face(bm, uv_lay, (in_rows[j][s], in_rows[j + 1][s], in_rows[j + 1][s + 1], in_rows[j][s + 1]),
-                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), rgba_i, col_lay)
-        _new_uv_face(bm, uv_lay, (out_rows[j][0], out_rows[j + 1][0], in_rows[j + 1][0], in_rows[j][0]),
-                     ((0.0, v0), (0.0, v1), (0.2, v1), (0.2, v0)), rgba_o, col_lay)
-        _new_uv_face(bm, uv_lay, (out_rows[j][-1], in_rows[j][-1], in_rows[j + 1][-1], out_rows[j + 1][-1]),
-                     ((0.0, v0), (0.2, v0), (0.2, v1), (0.0, v1)), rgba_o, col_lay)
-    if cap_start:
-        for s in range(rings):
-            _new_uv_face(bm, uv_lay, (out_rows[0][s], in_rows[0][s], in_rows[0][s + 1], out_rows[0][s + 1]),
-                         ((s / rings, 0), (s / rings, 0.2), ((s + 1) / rings, 0.2), ((s + 1) / rings, 0)), rgba_o, col_lay)
-    if cap_end:
-        for s in range(rings):
-            _new_uv_face(bm, uv_lay, (out_rows[-1][s], out_rows[-1][s + 1], in_rows[-1][s + 1], in_rows[-1][s]),
-                         ((s / rings, 0), ((s + 1) / rings, 0), ((s + 1) / rings, 0.2), (s / rings, 0.2)), rgba_o, col_lay)
-
-
-def bm_add_ellipsoid(bm, center, radii, u_segs=22, v_segs=16, noise_amp=0.0, seed=0.0,
-                     rot_euler=(0.0, 0.0, 0.0), hex_tint=None):
-    cx, cy, cz = center
-    rx, ry, rz = radii
-    rot = Euler(rot_euler, "XYZ").to_matrix()
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm) if hex_tint else None
-    rgba = (*hex_to_linear(hex_tint), 1.0) if hex_tint else None
-    bm_rows = []
-    for i in range(v_segs + 1):
-        theta = math.pi * i / v_segs
-        st, ct = math.sin(theta), math.cos(theta)
-        row = []
-        for j in range(u_segs):
-            phi = 2 * math.pi * j / u_segs
-            mod = 1.0
-            if noise_amp > 0.0:
-                mod += noise_amp * (
-                    0.6 * math.sin(3 * phi + seed) * (st ** 2)
-                    + 0.4 * math.cos(5 * phi - 2 * theta + seed * 1.7) * st
-                )
-            local = Vector((rx * st * math.cos(phi) * mod,
-                            ry * ct * mod,
-                            rz * st * math.sin(phi) * mod))
-            p = rot @ local + Vector((cx, cy, cz))
-            row.append(bm.verts.new(B(p)))
-        bm_rows.append(row)
-    for i in range(v_segs):
-        v0, v1 = i / v_segs, (i + 1) / v_segs
-        for j in range(u_segs):
-            jn = (j + 1) % u_segs
-            u0, u1 = j / u_segs, (j + 1) / u_segs
-            a, b, c, d = bm_rows[i][j], bm_rows[i][jn], bm_rows[i + 1][jn], bm_rows[i + 1][j]
-            if len({a, b, c, d}) >= 3:
-                _new_uv_face(bm, uv_lay, (a, b, c, d), ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba, col_lay)
-
-
-def bm_add_sphere(bm, center, radius, segs=16, rings=12, hex_tint=None):
-    bm_add_ellipsoid(bm, center, (radius, radius, radius), u_segs=segs, v_segs=rings, hex_tint=hex_tint)
-
-
-def bm_add_torus(bm, center, normal_vec, major_r, minor_r, maj_segs=16, min_segs=8, hex_tint=None):
-    n = Vector(normal_vec).normalized()
-    ref = Vector((0, 1, 0)) if abs(n.y) < 0.9 else Vector((1, 0, 0))
-    u = ref.cross(n).normalized()
-    v = n.cross(u).normalized()
-    c = Vector(center)
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm) if hex_tint else None
-    rgba = (*hex_to_linear(hex_tint), 1.0) if hex_tint else None
-    grid = []
-    for i in range(maj_segs):
-        a = 2 * math.pi * i / maj_segs
-        rdir = u * math.cos(a) + v * math.sin(a)
-        rc = c + rdir * major_r
-        ring = []
-        for j in range(min_segs):
-            b = 2 * math.pi * j / min_segs
-            pos = rc + (rdir * math.cos(b) + n * math.sin(b)) * minor_r
-            ring.append(bm.verts.new(B(pos)))
-        grid.append(ring)
-    for i in range(maj_segs):
-        inxt = (i + 1) % maj_segs
-        for j in range(min_segs):
-            jnxt = (j + 1) % min_segs
-            _new_uv_face(bm, uv_lay, (grid[i][j], grid[inxt][j], grid[inxt][jnxt], grid[i][jnxt]),
-                         ((i / maj_segs, j / min_segs), ((i + 1) / maj_segs, j / min_segs),
-                          ((i + 1) / maj_segs, (j + 1) / min_segs), (i / maj_segs, (j + 1) / min_segs)), rgba, col_lay)
-
-
-def bm_add_cutaway_dome(bm, center, radii, thickness, cut_dir=(0.14, 0.08, 0.985),
-                        cut_dot=0.24, u_segs=56, v_segs=34, lump_fn=None,
-                        hex_outer=None, hex_inner=None):
-    c = Vector(center)
-    n_cut = Vector(cut_dir).normalized()
-    rx, ry, rz = radii
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm) if (hex_outer or hex_inner) else None
-    rgba_o = (*hex_to_linear(hex_outer), 1.0) if hex_outer else None
-    rgba_i = (*hex_to_linear(hex_inner), 1.0) if hex_inner else rgba_o
-
-    ref = Vector((0, 1, 0)) if abs(n_cut.y) < 0.9 else Vector((1, 0, 0))
-    t1 = ref.cross(n_cut).normalized()
-    t2 = n_cut.cross(t1).normalized()
-    alpha_start = math.acos(max(-0.95, min(0.95, cut_dot)))
-
-    def frame_pt(alpha, phi, scale_r):
-        sa, ca = math.sin(alpha), math.cos(alpha)
-        d = n_cut * ca + (t1 * math.cos(phi) + t2 * math.sin(phi)) * sa
-        lump = lump_fn(d) if lump_fn else 1.0
-        return Vector((
-            c.x + d.x * rx * scale_r * lump,
-            c.y + d.y * ry * scale_r * lump,
-            c.z + d.z * rz * scale_r * lump,
-        ))
-
-    outer_grid, inner_grid = [], []
-    inner_scale = max(0.55, 1.0 - thickness / max(rx, ry, rz))
-    for i in range(v_segs + 1):
-        alpha = alpha_start + (math.pi - alpha_start) * i / v_segs
-        orow, irow = [], []
-        for j in range(u_segs):
-            phi = 2 * math.pi * j / u_segs
-            orow.append(bm.verts.new(B(frame_pt(alpha, phi, 1.0))))
-            irow.append(bm.verts.new(B(frame_pt(alpha, phi, inner_scale))))
-        outer_grid.append(orow)
-        inner_grid.append(irow)
-
-    for i in range(v_segs):
-        v0, v1 = i / v_segs, (i + 1) / v_segs
-        for j in range(u_segs):
-            jn = (j + 1) % u_segs
-            u0, u1 = j / u_segs, (j + 1) / u_segs
-            _new_uv_face(bm, uv_lay, (outer_grid[i][j], outer_grid[i][jn], outer_grid[i + 1][jn], outer_grid[i + 1][j]),
-                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba_o, col_lay)
-            _new_uv_face(bm, uv_lay, (inner_grid[i][j], inner_grid[i + 1][j], inner_grid[i + 1][jn], inner_grid[i][jn]),
-                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), rgba_i, col_lay)
-
-    mid_ring = []
-    mid_scale = 0.5 * (1.0 + inner_scale)
-    rim_a = max(0.05, alpha_start - 0.03)
-    for j in range(u_segs):
-        phi = 2 * math.pi * j / u_segs
-        mid_ring.append(bm.verts.new(B(frame_pt(rim_a, phi, mid_scale))))
-    for j in range(u_segs):
-        jn = (j + 1) % u_segs
-        u0, u1 = j / u_segs, (j + 1) / u_segs
-        _new_uv_face(bm, uv_lay, (outer_grid[0][j], mid_ring[j], mid_ring[jn], outer_grid[0][jn]),
-                     ((u0, 0.0), (u0, 0.1), (u1, 0.1), (u1, 0.0)), rgba_o, col_lay)
-        _new_uv_face(bm, uv_lay, (mid_ring[j], inner_grid[0][j], inner_grid[0][jn], mid_ring[jn]),
-                     ((u0, 0.1), (u0, 0.2), (u1, 0.2), (u1, 0.1)), rgba_i, col_lay)
-
-    o_pole = bm.verts.new(B(frame_pt(math.pi, 0.0, 1.0)))
-    i_pole = bm.verts.new(B(frame_pt(math.pi, 0.0, inner_scale)))
-    for j in range(u_segs):
-        jn = (j + 1) % u_segs
-        _new_uv_face(bm, uv_lay, (outer_grid[-1][j], outer_grid[-1][jn], o_pole), ((0, 1), (1, 1), (0.5, 1)), rgba_o, col_lay)
-        _new_uv_face(bm, uv_lay, (inner_grid[-1][jn], inner_grid[-1][j], i_pole), ((1, 1), (0, 1), (0.5, 1)), rgba_i, col_lay)
-
-
-def bm_add_ribbon_sheet(bm, center_pts, width_vec_fn, half_height, thickness=0.012, u_scale=1.0,
-                        end_taper=0.55, hex_tint=None):
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm) if hex_tint else None
-    rgba = (*hex_to_linear(hex_tint), 1.0) if hex_tint else None
-    n = len(center_pts)
-    if n < 2:
-        return
-    rows = []
-    for i, p in enumerate(center_pts):
-        t = i / (n - 1)
-        p = Vector(p)
-        out_v = Vector(width_vec_fn(t)).normalized() * (thickness * 0.5)
-        tang = (Vector(center_pts[min(i + 1, n - 1)]) - Vector(center_pts[max(i - 1, 0)])).normalized()
-        binorm = tang.cross(out_v).normalized() * (half_height * (end_taper + (1.0 - end_taper) * math.sin(math.pi * t)))
-        v0 = bm.verts.new(B(p + out_v + binorm))
-        v1 = bm.verts.new(B(p + out_v - binorm))
-        v2 = bm.verts.new(B(p - out_v - binorm))
-        v3 = bm.verts.new(B(p - out_v + binorm))
-        rows.append((v0, v1, v2, v3))
-    for i in range(n - 1):
-        u0, u1 = (i / (n - 1)) * u_scale, ((i + 1) / (n - 1)) * u_scale
-        a, b = rows[i], rows[i + 1]
-        for k in range(4):
-            kn = (k + 1) % 4
-            _new_uv_face(bm, uv_lay, (a[k], a[kn], b[kn], b[k]),
-                         ((u0, k * 0.25), (u0, (k + 1) * 0.25), (u1, (k + 1) * 0.25), (u1, k * 0.25)), rgba, col_lay)
-    _new_uv_face(bm, uv_lay, (rows[0][3], rows[0][2], rows[0][1], rows[0][0]), ((0, 0), (0, 1), (1, 1), (1, 0)), rgba, col_lay)
-    _new_uv_face(bm, uv_lay, rows[-1], ((0, 0), (1, 0), (1, 1), (0, 1)), rgba, col_lay)
-
-
-def bm_add_cutaway_mitochondrion(bm, pos, rad, rot_euler):
-    """Build contrasting outer dark-terracotta capsule vs bright amber-coral inner folded cristae walls."""
-    rot = Euler(rot_euler, "XYZ").to_matrix()
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm)
-    rgba_outer = (*hex_to_linear("#b84735"), 1.0)
-    rgba_matrix = (*hex_to_linear("#782820"), 1.0)
-    c = Vector(pos)
-    rx, ry, rz = rad
-
-    def X(local):
-        return B(c + rot @ local)
-
-    u_segs, v_segs = 22, 12
-    rows, in_rows = [], []
-    for i in range(v_segs + 1):
-        theta = 1.25 + (math.pi - 1.25) * (i / v_segs)
-        st, ct = math.sin(theta), math.cos(theta)
-        orow, irow = [], []
-        for j in range(u_segs):
-            phi = 2 * math.pi * j / u_segs
-            d = Vector((st * math.cos(phi), st * math.sin(phi), ct))
-            orow.append(bm.verts.new(X(Vector((d.x * rx, d.y * ry, d.z * rz)))))
-            irow.append(bm.verts.new(X(Vector((d.x * rx * 0.84, d.y * ry * 0.80, d.z * rz * 0.82)))))
-        rows.append(orow)
-        in_rows.append(irow)
-    for i in range(v_segs):
-        for j in range(u_segs):
-            jn = (j + 1) % u_segs
-            _new_uv_face(bm, uv_lay, (rows[i][j], rows[i][jn], rows[i + 1][jn], rows[i + 1][j]),
-                         ((j / u_segs, i / v_segs), ((j + 1) / u_segs, i / v_segs), ((j + 1) / u_segs, (i + 1) / v_segs), (j / u_segs, (i + 1) / v_segs)),
-                         rgba_outer, col_lay)
-            _new_uv_face(bm, uv_lay, (in_rows[i][j], in_rows[i + 1][j], in_rows[i + 1][jn], in_rows[i][jn]),
-                         ((j / u_segs, i / v_segs), (j / u_segs, (i + 1) / v_segs), ((j + 1) / u_segs, (i + 1) / v_segs), ((j + 1) / u_segs, i / v_segs)),
-                         rgba_matrix, col_lay)
-    for j in range(u_segs):
-        jn = (j + 1) % u_segs
-        _new_uv_face(bm, uv_lay, (rows[0][j], in_rows[0][j], in_rows[0][jn], rows[0][jn]),
-                     ((0, 0), (0, 0.2), (0.2, 0.2), (0.2, 0)), rgba_outer, col_lay)
-
-    # Thick 3D serpentine inner membrane cristae ribbon with high visual contrast (#ffaa66)
-    c_pts = []
-    steps = 28
-    for k in range(steps):
-        u = -0.68 + 1.36 * (k / (steps - 1))
-        wave_y = 0.54 * ry * math.sin(k * 1.45)
-        c_pts.append(c + rot @ Vector((u * rx, wave_y, -0.04 * rz)))
-    bm_add_ribbon_sheet(bm, c_pts, lambda t: rot @ Vector((0, 0, 1)),
-                        half_height=0.28 * rz, thickness=0.14 * ry, end_taper=0.75, hex_tint="#ffab68")
-
-
-def bm_add_helix_coil(bm, p0, p1, coil_r=0.024, wire_r=0.011, turns=3.2, steps=26,
-                      phase=0.0, rings=8, hex_tint=None, band_hex=None):
-    """Sculpt a true 3D coiled alpha-helix backbone along segment p0 -> p1 with optional arginine banding."""
-    v0, v1 = Vector(p0), Vector(p1)
-    axis = (v1 - v0).normalized()
-    ref = Vector((0, 0, 1)) if abs(axis.z) < 0.9 else Vector((1, 0, 0))
-    u = ref.cross(axis).normalized()
-    w = axis.cross(u).normalized()
-    pts = []
-    for k in range(steps):
-        t = k / (steps - 1)
-        a = phase + t * turns * 2.0 * math.pi
-        c_pos = v0.lerp(v1, t) + (u * math.cos(a) + w * math.sin(a)) * coil_r
-        pts.append(c_pos)
-    bm_add_tube(bm, pts, wire_r, rings=rings, cap_start=True, cap_end=True, hex_tint=hex_tint)
-    if band_hex:
-        for bf in (0.28, 0.50, 0.72):
-            idx = min(steps - 1, int(bf * (steps - 1)))
-            bm_add_sphere(bm, pts[idx], wire_r * 1.48, segs=8, rings=6, hex_tint=band_hex)
-
-
-def bm_add_ring_protein(bm, center, axis_vec, outer_r, inner_r, height, subunits=5, bulge=0.22, hex_tint=None):
-    axis = Vector(axis_vec).normalized()
-    ref = Vector((1, 0, 0)) if abs(axis.x) < 0.9 else Vector((0, 0, 1))
-    u = (ref - axis * axis.dot(ref)).normalized()
-    v = axis.cross(u).normalized()
-    c = Vector(center)
-    ring_r = (outer_r + inner_r) * 0.5
-    sub_r = (outer_r - inner_r) * 0.48
-    for s in range(subunits):
-        ang = 2 * math.pi * s / subunits
-        dir_r = u * math.cos(ang) + v * math.sin(ang)
-        perp = axis.cross(dir_r).normalized()
-        pts = []
-        for k in range(11):
-            t = k / 10.0
-            y_off = (t - 0.5) * height
-            flare = 1.0 + bulge * (abs(t - 0.5) * 2.0) ** 1.75
-            twist = perp * (0.28 * sub_r * math.sin(t * math.pi * 2.0))
-            pts.append(c + axis * y_off + dir_r * (ring_r * flare) + twist)
-        bm_add_tube(bm, pts, lambda t: sub_r * (0.80 + 0.30 * math.sin(math.pi * t)), rings=10, hex_tint=hex_tint)
-
-
-def bm_add_cryo_subunit_verts(bm, base_center, dir_r, height, pore_r, hel_r, twist_rad=0.65,
-                              selectivity_pinch=0.0, loop_bulge=0.045,
-                              hex_pore="#f0a850", hex_vsd="#c96f32", hex_s4="#ffe57f", hex_filter="#ffe8ab",
-                              morph_state=0.0):
-    """Build packed 4-helix S1-S4 VSD + coiled S5-S6 pore domain + selectivity filter.
-    morph_state in [0, 1] lifts S4 paddles upward & splays intracellular S6 helices radially open.
-    Returns vertex metadata for dual shape keys."""
-    dr = Vector(dir_r).normalized()
-    perp = Vector((-dr.z, 0.0, dr.x)).normalized()
-    up = Vector((0.0, 1.0, 0.0))
-    bc = Vector(base_center)
-
-    # S6 pore-lining inner coiled alpha-helix (intracellular base splays outward by +0.068 when morph_state = 1)
-    s6_pts = []
-    for k in range(17):
-        t = k / 16.0
-        y = (t - 0.5) * height
-        pinch = selectivity_pinch * math.exp(-((t - 0.72) ** 2) / 0.015)
-        splay = morph_state * 0.070 * ((1.0 - t) ** 1.45)
-        helix_coil = 0.011 * math.sin(t * 14.0)
-        r = pore_r - pinch + splay + 0.026 * (abs(t - 0.5) * 2.0) ** 1.7
-        a = twist_rad * (t - 0.5) + morph_state * 0.24 * (1.0 - t)
-        wiggle = perp * (0.012 * math.cos(t * 14.0))
-        s6_pts.append(bc + dr * (r * math.cos(a) + helix_coil) + perp * (r * math.sin(a)) + up * y + wiggle)
-    bm_add_tube(bm, s6_pts, lambda t: hel_r * (0.92 + 0.16 * math.sin(math.pi * t)), rings=12, hex_tint=hex_pore)
-
-    # S5 outer pore helix
-    s5_pts = []
-    for k in range(13):
-        t = k / 12.0
-        y = (t - 0.5) * height * 0.96
-        splay = morph_state * 0.025 * (1.0 - t)
-        r = pore_r + hel_r * 1.42 + splay + loop_bulge * math.exp(-((t - 0.88) ** 2) / 0.02)
-        a = -twist_rad * 0.42 * (t - 0.5)
-        coil = 0.008 * math.sin(t * 12.0)
-        s5_pts.append(bc + dr * (r * math.cos(a) + coil) + perp * (r * math.sin(a)) + up * y)
-    bm_add_tube(bm, s5_pts, hel_r * 0.76, rings=10, hex_tint=hex_pore)
-
-    # P-loop selectivity filter loop + extracellular crown turret
-    bm_add_tube(bm, catmull_rom([
-        s5_pts[-1],
-        (s5_pts[-1] + s6_pts[-3]) * 0.5 + up * (height * 0.085) + dr * 0.024,
-        s6_pts[-3]
-    ], 6), hel_r * 0.54, rings=8, hex_tint=hex_filter)
-
-    # Packed 4-helix S1-S4 Voltage-Sensing Domain (VSD): S1-S3 scaffold + sliding positive S4 paddle!
-    vsd_c = bc + dr * (pore_r + hel_r * 2.58) + perp * (hel_r * 0.55)
-    h_vsd = height * 0.78
-    for hi, (off_r, off_p, is_s4) in enumerate((
-        (-hel_r * 0.45, -hel_r * 0.55, False),
-        (hel_r * 0.45, -hel_r * 0.55, False),
-        (-hel_r * 0.45, hel_r * 0.55, False),
-        (hel_r * 0.35, hel_r * 0.58, True),
-    )):
-        lift = morph_state * 0.075 if is_s4 else morph_state * 0.015
-        p_bot = vsd_c + dr * off_r + perp * off_p + up * (-h_vsd * 0.52 + lift)
-        p_top = vsd_c + dr * (off_r * 0.9) + perp * (off_p * 0.9) + up * (h_vsd * 0.48 + lift)
-        bm_add_helix_coil(
-            bm, p_bot, p_top,
-            coil_r=hel_r * 0.24, wire_r=hel_r * (0.48 if is_s4 else 0.36),
-            turns=2.6, steps=20, phase=hi * 1.4, rings=7,
-            hex_tint=hex_vsd, band_hex=hex_s4 if is_s4 else None
-        )
-    # Cytoplasmic S4-S5 coupling linker pulling S6 radially as S4 rises!
-    s4_bot = vsd_c + dr * (hel_r * 0.35) + perp * (hel_r * 0.58) + up * (-h_vsd * 0.52 + morph_state * 0.075)
-    bm_add_tube(bm, [s4_bot, s4_bot.lerp(s6_pts[1], 0.5) - up * 0.02, s6_pts[1]], hel_r * 0.42, rings=8, hex_tint=hex_vsd)
-
-
-def build_dual_morph_coords(bm_builder_fn):
-    """Evaluate a pure topological builder at morph=0 and morph=1 and return (bm_basis, morph_cos)."""
-    bm0 = bmesh.new()
-    bm_builder_fn(bm0, 0.0)
-    bm1 = bmesh.new()
-    bm_builder_fn(bm1, 1.0)
-    bm0.verts.ensure_lookup_table()
-    bm1.verts.ensure_lookup_table()
-    if len(bm0.verts) != len(bm1.verts):
-        bm1.free()
-        return bm0, None
-    morph_cos = [Vector(v.co) for v in bm1.verts]
-    bm1.free()
-    return bm0, morph_cos
-
-
-def apply_morph_target(obj, name, morph_cos):
-    obj.shape_key_add(name="Basis", from_mix=False)
-    sk = obj.shape_key_add(name=name, from_mix=False)
-    if morph_cos and len(morph_cos) == len(obj.data.vertices):
-        for i, co in enumerate(morph_cos):
-            sk.data[i].co = co
-    return sk
 
 
 def catmull_rom(pts, samples_per_seg=8):
@@ -840,10 +425,636 @@ def catmull_rom(pts, samples_per_seg=8):
     return out
 
 
+def bm_add_tube(bm, points, radii, rings=16, cap_start=True, cap_end=True, arc=2 * math.pi,
+                uv_u_scale=1.0, uv_v_scale=1.0, hex_tint=None, color_fn=None, wave_fn_t=None):
+    pts = [Vector(p) for p in points]
+    if len(pts) < 2:
+        return
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm) if (hex_tint or color_fn) else None
+    wave_lay = _wave_layer(bm) if wave_fn_t else None
+    rgba_const = _srgb_rgba(hex_tint)
+    open_arc = arc < 2 * math.pi - 1e-4
+    width = rings + 1 if open_arc else rings
+    ring_verts = []
+    radial = None
+    for j, p in enumerate(pts):
+        tangent = (pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]).normalized()
+        if tangent.length < 1e-7:
+            tangent = Vector((1, 0, 0))
+        if j == 0:
+            ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.92 else Vector((0, 1, 0))
+        else:
+            ref = radial
+            if abs(tangent.dot(ref)) > 0.96:
+                ref = Vector((0, 1, 0)) if abs(tangent.y) < 0.92 else Vector((1, 0, 0))
+        radial = (ref - tangent * tangent.dot(ref)).normalized()
+        perp = tangent.cross(radial).normalized()
+        t = j / (len(pts) - 1)
+        rad = max(1e-4, radii(t) if callable(radii) else radii)
+        row = []
+        for s in range(width):
+            ang = (math.pi - arc * 0.5 if open_arc else 0.0) + arc * s / rings
+            pos = p + rad * (radial * math.cos(ang) + perp * math.sin(ang))
+            row.append((bm.verts.new(B(pos)), s / rings, t))
+        ring_verts.append(row)
+
+    for j in range(1, len(pts)):
+        r0, r1 = ring_verts[j - 1], ring_verts[j]
+        t0 = (j - 1) / (len(pts) - 1)
+        t1 = j / (len(pts) - 1)
+        face_col = color_fn(0.5 * (t0 + t1)) if color_fn else rgba_const
+        w_vals = (wave_fn_t(t0), wave_fn_t(t0), wave_fn_t(t1), wave_fn_t(t1)) if wave_fn_t else None
+        for s in range(rings):
+            s2 = s + 1 if open_arc else (s + 1) % rings
+            u0 = r0[s][1] * uv_u_scale
+            u1 = ((s + 1) / rings) * uv_u_scale
+            v0 = t0 * uv_v_scale
+            v1 = t1 * uv_v_scale
+            _new_uv_face(bm, uv_lay, (r0[s][0], r0[s2][0], r1[s2][0], r1[s][0]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), face_col, col_lay, w_vals, wave_lay)
+    if not open_arc:
+        if cap_start:
+            c0 = bm.verts.new(B(pts[0]))
+            r0 = ring_verts[0]
+            col0 = color_fn(0.0) if color_fn else rgba_const
+            w0 = wave_fn_t(0.0) if wave_fn_t else None
+            for s in range(rings):
+                sn = (s + 1) % rings
+                _new_uv_face(bm, uv_lay, (c0, r0[sn][0], r0[s][0]), ((0.5, 0.5), (0.8, 0.5), (0.5, 0.8)), col0, col_lay, w0, wave_lay)
+        if cap_end:
+            c1 = bm.verts.new(B(pts[-1]))
+            r1 = ring_verts[-1]
+            col1 = color_fn(1.0) if color_fn else rgba_const
+            w1 = wave_fn_t(1.0) if wave_fn_t else None
+            for s in range(rings):
+                sn = (s + 1) % rings
+                _new_uv_face(bm, uv_lay, (c1, r1[s][0], r1[sn][0]), ((0.5, 0.5), (0.5, 0.8), (0.8, 0.5)), col1, col_lay, w1, wave_lay)
+
+
+def bm_add_cutaway_tube_shell(bm, points, outer_radii, inner_radii, rings=22, arc=1.40 * math.pi,
+                              ang_center=math.pi, cap_start=True, cap_end=True, uv_scale=1.2,
+                              hex_outer=None, hex_inner=None, color_fn_outer=None, color_fn_inner=None,
+                              wave_fn_t=None):
+    """Double-walled cutaway shell with beveled front lips along ang_center (default pi -> back -Z solid, front +Z open)."""
+    pts = [Vector(p) for p in points]
+    if len(pts) < 2:
+        return
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm) if (hex_outer or hex_inner or color_fn_outer or color_fn_inner) else None
+    wave_lay = _wave_layer(bm) if wave_fn_t else None
+    rgba_o_const = _srgb_rgba(hex_outer)
+    rgba_i_const = _srgb_rgba(hex_inner) if hex_inner else rgba_o_const
+    out_rows, in_rows, lip0_rows, lip1_rows = [], [], [], []
+    radial = None
+    for j, p in enumerate(pts):
+        tangent = (pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]).normalized()
+        if tangent.length < 1e-7:
+            tangent = Vector((1, 0, 0))
+        if j == 0:
+            ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.9 else Vector((0, 1, 0))
+        else:
+            ref = radial
+            if abs(tangent.dot(ref)) > 0.96:
+                ref = Vector((0, 0, 1)) if abs(tangent.z) < 0.9 else Vector((0, 1, 0))
+        radial = (ref - tangent * tangent.dot(ref)).normalized()
+        perp = tangent.cross(radial).normalized()
+        t = j / (len(pts) - 1)
+        ro = outer_radii(t) if callable(outer_radii) else outer_radii
+        ri = inner_radii(t) if callable(inner_radii) else inner_radii
+        rm = 0.5 * (ro + ri)
+        orow, irow = [], []
+        for s in range(rings + 1):
+            ang = ang_center - arc * 0.5 + arc * (s / rings)
+            dir_r = radial * math.cos(ang) + perp * math.sin(ang)
+            orow.append(bm.verts.new(B(p + dir_r * ro)))
+            irow.append(bm.verts.new(B(p + dir_r * ri)))
+        # Rounded bevel midpoint on both longitudinal cut lips
+        a_lo = ang_center - arc * 0.5 - 0.045
+        a_hi = ang_center + arc * 0.5 + 0.045
+        lip0_rows.append(bm.verts.new(B(p + (radial * math.cos(a_lo) + perp * math.sin(a_lo)) * rm)))
+        lip1_rows.append(bm.verts.new(B(p + (radial * math.cos(a_hi) + perp * math.sin(a_hi)) * rm)))
+        out_rows.append(orow)
+        in_rows.append(irow)
+
+    for j in range(len(pts) - 1):
+        t0, t1 = j / (len(pts) - 1), (j + 1) / (len(pts) - 1)
+        tm = 0.5 * (t0 + t1)
+        v0, v1 = t0 * uv_scale, t1 * uv_scale
+        co = color_fn_outer(tm) if color_fn_outer else rgba_o_const
+        ci = color_fn_inner(tm) if color_fn_inner else rgba_i_const
+        w_q = (wave_fn_t(t0), wave_fn_t(t0), wave_fn_t(t1), wave_fn_t(t1)) if wave_fn_t else None
+        w_qi = (wave_fn_t(t0), wave_fn_t(t1), wave_fn_t(t1), wave_fn_t(t0)) if wave_fn_t else None
+        for s in range(rings):
+            u0 = (s / rings) * uv_scale
+            u1 = ((s + 1) / rings) * uv_scale
+            _new_uv_face(bm, uv_lay, (out_rows[j][s], out_rows[j][s + 1], out_rows[j + 1][s + 1], out_rows[j + 1][s]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), co, col_lay, w_q, wave_lay)
+            _new_uv_face(bm, uv_lay, (in_rows[j][s], in_rows[j + 1][s], in_rows[j + 1][s + 1], in_rows[j][s + 1]),
+                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), ci, col_lay, w_qi, wave_lay)
+        # Beveled longitudinal cutaway edges
+        _new_uv_face(bm, uv_lay, (out_rows[j][0], out_rows[j + 1][0], lip0_rows[j + 1], lip0_rows[j]),
+                     ((0.0, v0), (0.0, v1), (0.12, v1), (0.12, v0)), co, col_lay, w_qi, wave_lay)
+        _new_uv_face(bm, uv_lay, (lip0_rows[j], lip0_rows[j + 1], in_rows[j + 1][0], in_rows[j][0]),
+                     ((0.12, v0), (0.12, v1), (0.24, v1), (0.24, v0)), ci, col_lay, w_qi, wave_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[j][-1], lip1_rows[j], lip1_rows[j + 1], out_rows[j + 1][-1]),
+                     ((0.0, v0), (0.12, v0), (0.12, v1), (0.0, v1)), co, col_lay, w_q, wave_lay)
+        _new_uv_face(bm, uv_lay, (lip1_rows[j], in_rows[j][-1], in_rows[j + 1][-1], lip1_rows[j + 1]),
+                     ((0.12, v0), (0.24, v0), (0.24, v1), (0.12, v1)), ci, col_lay, w_q, wave_lay)
+    if cap_start:
+        co0 = color_fn_outer(0.0) if color_fn_outer else rgba_o_const
+        w0 = wave_fn_t(0.0) if wave_fn_t else None
+        for s in range(rings):
+            _new_uv_face(bm, uv_lay, (out_rows[0][s], in_rows[0][s], in_rows[0][s + 1], out_rows[0][s + 1]),
+                         ((s / rings, 0), (s / rings, 0.2), ((s + 1) / rings, 0.2), ((s + 1) / rings, 0)), co0, col_lay, w0, wave_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[0][0], lip0_rows[0], in_rows[0][0]), ((0, 0), (0.1, 0.1), (0, 0.2)), co0, col_lay, w0, wave_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[0][-1], in_rows[0][-1], lip1_rows[0]), ((0, 0), (0, 0.2), (0.1, 0.1)), co0, col_lay, w0, wave_lay)
+    if cap_end:
+        co1 = color_fn_outer(1.0) if color_fn_outer else rgba_o_const
+        w1 = wave_fn_t(1.0) if wave_fn_t else None
+        for s in range(rings):
+            _new_uv_face(bm, uv_lay, (out_rows[-1][s], out_rows[-1][s + 1], in_rows[-1][s + 1], in_rows[-1][s]),
+                         ((s / rings, 0), ((s + 1) / rings, 0), ((s + 1) / rings, 0.2), (s / rings, 0.2)), co1, col_lay, w1, wave_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[-1][0], in_rows[-1][0], lip0_rows[-1]), ((0, 0), (0, 0.2), (0.1, 0.1)), co1, col_lay, w1, wave_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[-1][-1], lip1_rows[-1], in_rows[-1][-1]), ((0, 0), (0.1, 0.1), (0, 0.2)), co1, col_lay, w1, wave_lay)
+
+
+def bm_add_ellipsoid(bm, center, radii, u_segs=20, v_segs=14, noise_amp=0.0, seed=0.0,
+                     rot_euler=(0.0, 0.0, 0.0), hex_tint=None, wave_u=None):
+    """Zero-degenerate-triangle ellipsoid using single north/south pole vertices + triangle fans."""
+    cx, cy, cz = center
+    rx, ry, rz = radii
+    rot = Euler(rot_euler, "XYZ").to_matrix()
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm) if hex_tint else None
+    wave_lay = _wave_layer(bm) if wave_u is not None else None
+    rgba = _srgb_rgba(hex_tint)
+
+    def pt_at(theta, phi):
+        st, ct = math.sin(theta), math.cos(theta)
+        mod = 1.0
+        if noise_amp > 0.0 and st > 1e-4:
+            mod += noise_amp * (
+                0.6 * math.sin(3 * phi + seed) * (st ** 2)
+                + 0.4 * math.cos(5 * phi - 2 * theta + seed * 1.7) * st
+            )
+        local = Vector((rx * st * math.cos(phi) * mod, ry * ct * mod, rz * st * math.sin(phi) * mod))
+        return B(rot @ local + Vector((cx, cy, cz)))
+
+    v_north = bm.verts.new(pt_at(0.0, 0.0))
+    v_south = bm.verts.new(pt_at(math.pi, 0.0))
+    rings = []
+    for i in range(1, v_segs):
+        theta = math.pi * i / v_segs
+        row = [bm.verts.new(pt_at(theta, 2.0 * math.pi * j / u_segs)) for j in range(u_segs)]
+        rings.append(row)
+
+    # North cap fan
+    for j in range(u_segs):
+        jn = (j + 1) % u_segs
+        u0, u1 = j / u_segs, (j + 1) / u_segs
+        _new_uv_face(bm, uv_lay, (v_north, rings[0][jn], rings[0][j]),
+                     ((0.5 * (u0 + u1), 0.0), (u1, 1.0 / v_segs), (u0, 1.0 / v_segs)), rgba, col_lay, wave_u, wave_lay)
+    # Interior quads
+    for r_idx in range(len(rings) - 1):
+        v0, v1 = (r_idx + 1) / v_segs, (r_idx + 2) / v_segs
+        r_a, r_b = rings[r_idx], rings[r_idx + 1]
+        for j in range(u_segs):
+            jn = (j + 1) % u_segs
+            u0, u1 = j / u_segs, (j + 1) / u_segs
+            _new_uv_face(bm, uv_lay, (r_a[j], r_a[jn], r_b[jn], r_b[j]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba, col_lay, wave_u, wave_lay)
+    # South cap fan
+    last = rings[-1]
+    v_last = (v_segs - 1) / v_segs
+    for j in range(u_segs):
+        jn = (j + 1) % u_segs
+        u0, u1 = j / u_segs, (j + 1) / u_segs
+        _new_uv_face(bm, uv_lay, (last[j], last[jn], v_south),
+                     ((u0, v_last), (u1, v_last), (0.5 * (u0 + u1), 1.0)), rgba, col_lay, wave_u, wave_lay)
+
+
+def bm_add_sphere(bm, center, radius, segs=14, rings=10, hex_tint=None, wave_u=None):
+    bm_add_ellipsoid(bm, center, (radius, radius, radius), u_segs=segs, v_segs=rings, hex_tint=hex_tint, wave_u=wave_u)
+
+
+def bm_add_torus(bm, center, normal_vec, major_r, minor_r, maj_segs=16, min_segs=8, hex_tint=None):
+    n = Vector(normal_vec).normalized()
+    ref = Vector((0, 1, 0)) if abs(n.y) < 0.9 else Vector((1, 0, 0))
+    u = ref.cross(n).normalized()
+    v = n.cross(u).normalized()
+    c = Vector(center)
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm) if hex_tint else None
+    rgba = _srgb_rgba(hex_tint)
+    grid = []
+    for i in range(maj_segs):
+        a = 2 * math.pi * i / maj_segs
+        rdir = u * math.cos(a) + v * math.sin(a)
+        rc = c + rdir * major_r
+        ring = []
+        for j in range(min_segs):
+            b = 2 * math.pi * j / min_segs
+            pos = rc + (rdir * math.cos(b) + n * math.sin(b)) * minor_r
+            ring.append(bm.verts.new(B(pos)))
+        grid.append(ring)
+    for i in range(maj_segs):
+        inxt = (i + 1) % maj_segs
+        for j in range(min_segs):
+            jnxt = (j + 1) % min_segs
+            _new_uv_face(bm, uv_lay, (grid[i][j], grid[inxt][j], grid[inxt][jnxt], grid[i][jnxt]),
+                         ((i / maj_segs, j / min_segs), ((i + 1) / maj_segs, j / min_segs),
+                          ((i + 1) / maj_segs, (j + 1) / min_segs), (i / maj_segs, (j + 1) / min_segs)), rgba, col_lay)
+
+
+def bm_add_cutaway_dome(bm, center, radii, thickness, cut_dir=(0.14, 0.08, 0.985),
+                        cut_dot=0.24, u_segs=48, v_segs=26, lump_fn=None,
+                        hex_outer=None, hex_inner=None, hex_rim=None):
+    """Zero-degenerate thick cutaway dome with rounded 2-step beveled lip and single back pole."""
+    c = Vector(center)
+    n_cut = Vector(cut_dir).normalized()
+    rx, ry, rz = radii
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm) if (hex_outer or hex_inner or hex_rim) else None
+    rgba_o = _srgb_rgba(hex_outer)
+    rgba_i = _srgb_rgba(hex_inner) if hex_inner else rgba_o
+    rgba_r = _srgb_rgba(hex_rim) if hex_rim else rgba_o
+
+    ref = Vector((0, 1, 0)) if abs(n_cut.y) < 0.9 else Vector((1, 0, 0))
+    t1 = ref.cross(n_cut).normalized()
+    t2 = n_cut.cross(t1).normalized()
+    alpha_start = math.acos(max(-0.95, min(0.95, cut_dot)))
+
+    def frame_pt(alpha, phi, scale_r):
+        sa, ca = math.sin(alpha), math.cos(alpha)
+        d = n_cut * ca + (t1 * math.cos(phi) + t2 * math.sin(phi)) * sa
+        lump = lump_fn(d) if lump_fn else 1.0
+        return Vector((
+            c.x + d.x * rx * scale_r * lump,
+            c.y + d.y * ry * scale_r * lump,
+            c.z + d.z * rz * scale_r * lump,
+        ))
+
+    outer_grid, inner_grid = [], []
+    inner_scale = max(0.55, 1.0 - thickness / max(rx, ry, rz))
+    # Stop rings at v_segs - 1 so alpha never collapses to math.pi on the quad grid!
+    for i in range(v_segs):
+        alpha = alpha_start + (math.pi - alpha_start) * i / v_segs
+        orow, irow = [], []
+        for j in range(u_segs):
+            phi = 2 * math.pi * j / u_segs
+            orow.append(bm.verts.new(B(frame_pt(alpha, phi, 1.0))))
+            irow.append(bm.verts.new(B(frame_pt(alpha, phi, inner_scale))))
+        outer_grid.append(orow)
+        inner_grid.append(irow)
+
+    for i in range(v_segs - 1):
+        v0, v1 = i / v_segs, (i + 1) / v_segs
+        for j in range(u_segs):
+            jn = (j + 1) % u_segs
+            u0, u1 = j / u_segs, (j + 1) / u_segs
+            _new_uv_face(bm, uv_lay, (outer_grid[i][j], outer_grid[i][jn], outer_grid[i + 1][jn], outer_grid[i + 1][j]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba_o, col_lay)
+            _new_uv_face(bm, uv_lay, (inner_grid[i][j], inner_grid[i + 1][j], inner_grid[i + 1][jn], inner_grid[i][jn]),
+                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), rgba_i, col_lay)
+
+    # Smooth rounded 2-step beveled cutaway rim
+    rim_out, rim_in = [], []
+    mid_o = 0.72 + 0.28 * inner_scale
+    mid_i = 0.28 + 0.72 * inner_scale
+    rim_a = max(0.05, alpha_start - 0.035)
+    for j in range(u_segs):
+        phi = 2 * math.pi * j / u_segs
+        rim_out.append(bm.verts.new(B(frame_pt(rim_a, phi, mid_o))))
+        rim_in.append(bm.verts.new(B(frame_pt(rim_a, phi, mid_i))))
+    for j in range(u_segs):
+        jn = (j + 1) % u_segs
+        u0, u1 = j / u_segs, (j + 1) / u_segs
+        _new_uv_face(bm, uv_lay, (outer_grid[0][j], rim_out[j], rim_out[jn], outer_grid[0][jn]),
+                     ((u0, 0.0), (u0, 0.08), (u1, 0.08), (u1, 0.0)), rgba_r, col_lay)
+        _new_uv_face(bm, uv_lay, (rim_out[j], rim_in[j], rim_in[jn], rim_out[jn]),
+                     ((u0, 0.08), (u0, 0.16), (u1, 0.16), (u1, 0.08)), rgba_r, col_lay)
+        _new_uv_face(bm, uv_lay, (rim_in[j], inner_grid[0][j], inner_grid[0][jn], rim_in[jn]),
+                     ((u0, 0.16), (u0, 0.24), (u1, 0.24), (u1, 0.16)), rgba_i, col_lay)
+
+    # Single back pole triangle fans (zero degenerate tris!)
+    o_pole = bm.verts.new(B(frame_pt(math.pi, 0.0, 1.0)))
+    i_pole = bm.verts.new(B(frame_pt(math.pi, 0.0, inner_scale)))
+    for j in range(u_segs):
+        jn = (j + 1) % u_segs
+        u0, u1 = j / u_segs, (j + 1) / u_segs
+        _new_uv_face(bm, uv_lay, (outer_grid[-1][j], outer_grid[-1][jn], o_pole), ((u0, 0.96), (u1, 0.96), (0.5 * (u0 + u1), 1.0)), rgba_o, col_lay)
+        _new_uv_face(bm, uv_lay, (inner_grid[-1][jn], inner_grid[-1][j], i_pole), ((u1, 0.96), (u0, 0.96), (0.5 * (u0 + u1), 1.0)), rgba_i, col_lay)
+
+
+def bm_add_organic_cisterna(bm, center_pts, normal_vec_fn, half_height, thickness=0.014,
+                            u_scale=1.0, end_taper=0.35, hex_tint=None, profile_pts=10):
+    """Smooth pillowed biological membrane sac (10-gon stadium cross-section + domed ends, zero 90-deg creases!)."""
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm) if hex_tint else None
+    rgba = _srgb_rgba(hex_tint)
+    pts = [Vector(p) for p in center_pts]
+    n = len(pts)
+    if n < 2:
+        return
+    rows = []
+    for i, p in enumerate(pts):
+        t = i / (n - 1)
+        tang = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
+        if tang.length < 1e-7:
+            tang = Vector((1, 0, 0))
+        out_raw = Vector(normal_vec_fn(t))
+        out_v = (out_raw - tang * tang.dot(out_raw))
+        if out_v.length < 1e-6:
+            out_v = Vector((0, 0, 1)).cross(tang)
+        out_v.normalize()
+        binorm = tang.cross(out_v).normalized()
+        env = end_taper + (1.0 - end_taper) * math.sin(math.pi * t) ** 0.72
+        a = thickness * 0.5 * (0.65 + 0.35 * math.sin(math.pi * t) ** 0.5)
+        b = half_height * env
+        row = []
+        for k in range(profile_pts):
+            ang = 2.0 * math.pi * k / profile_pts
+            # Superellipse n=1.4 gives a soft pillowed membrane sac cross-section
+            ca, sa = math.cos(ang), math.sin(ang)
+            ex = math.copysign(abs(ca) ** 0.85, ca) * a
+            ey = math.copysign(abs(sa) ** 0.85, sa) * b
+            row.append(bm.verts.new(B(p + out_v * ex + binorm * ey)))
+        rows.append(row)
+
+    for i in range(n - 1):
+        u0, u1 = (i / (n - 1)) * u_scale, ((i + 1) / (n - 1)) * u_scale
+        ra, rb = rows[i], rows[i + 1]
+        for k in range(profile_pts):
+            kn = (k + 1) % profile_pts
+            _new_uv_face(bm, uv_lay, (ra[k], ra[kn], rb[kn], rb[k]),
+                         ((u0, k / profile_pts), (u0, (k + 1) / profile_pts), (u1, (k + 1) / profile_pts), (u1, k / profile_pts)),
+                         rgba, col_lay)
+    # Domed start and end caps
+    tang0 = (pts[1] - pts[0]).normalized()
+    tang1 = (pts[-1] - pts[-2]).normalized()
+    c0 = bm.verts.new(B(pts[0] - tang0 * (thickness * 0.45)))
+    c1 = bm.verts.new(B(pts[-1] + tang1 * (thickness * 0.45)))
+    for k in range(profile_pts):
+        kn = (k + 1) % profile_pts
+        _new_uv_face(bm, uv_lay, (c0, rows[0][kn], rows[0][k]), ((0.5, 0.5), (0.8, 0.5), (0.5, 0.8)), rgba, col_lay)
+        _new_uv_face(bm, uv_lay, (c1, rows[-1][k], rows[-1][kn]), ((0.5, 0.5), (0.5, 0.8), (0.8, 0.5)), rgba, col_lay)
+
+
+def bm_add_cutaway_mitochondrion(bm, pos, rad, rot_euler):
+    """Smooth double-walled cutaway mitochondrion with rounded lamellar cristae baffles (zero jagged creases)."""
+    rot = Euler(rot_euler, "XYZ").to_matrix()
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm)
+    rgba_outer = _srgb_rgba("#c95d47")
+    rgba_matrix = _srgb_rgba("#7a3026")
+    rgba_rim = _srgb_rgba("#e08167")
+    c = Vector(pos)
+    rx, ry, rz = rad
+
+    def X(local):
+        return B(c + rot @ local)
+
+    u_segs, v_segs = 22, 11
+    rows, in_rows = [], []
+    # Leave single south pole (no collapsed ring!)
+    for i in range(v_segs):
+        theta = 1.28 + (math.pi - 1.28) * (i / v_segs)
+        st, ct = math.sin(theta), math.cos(theta)
+        orow, irow = [], []
+        for j in range(u_segs):
+            phi = 2 * math.pi * j / u_segs
+            d = Vector((st * math.cos(phi), st * math.sin(phi), ct))
+            orow.append(bm.verts.new(X(Vector((d.x * rx, d.y * ry, d.z * rz)))))
+            irow.append(bm.verts.new(X(Vector((d.x * rx * 0.85, d.y * ry * 0.80, d.z * rz * 0.82)))))
+        rows.append(orow)
+        in_rows.append(irow)
+    for i in range(v_segs - 1):
+        for j in range(u_segs):
+            jn = (j + 1) % u_segs
+            _new_uv_face(bm, uv_lay, (rows[i][j], rows[i][jn], rows[i + 1][jn], rows[i + 1][j]),
+                         ((j / u_segs, i / v_segs), ((j + 1) / u_segs, i / v_segs), ((j + 1) / u_segs, (i + 1) / v_segs), (j / u_segs, (i + 1) / v_segs)),
+                         rgba_outer, col_lay)
+            _new_uv_face(bm, uv_lay, (in_rows[i][j], in_rows[i + 1][j], in_rows[i + 1][jn], in_rows[i][jn]),
+                         ((j / u_segs, i / v_segs), (j / u_segs, (i + 1) / v_segs), ((j + 1) / u_segs, (i + 1) / v_segs), ((j + 1) / u_segs, i / v_segs)),
+                         rgba_matrix, col_lay)
+    o_pole = bm.verts.new(X(Vector((0, 0, -rz))))
+    i_pole = bm.verts.new(X(Vector((0, 0, -rz * 0.82))))
+    for j in range(u_segs):
+        jn = (j + 1) % u_segs
+        _new_uv_face(bm, uv_lay, (rows[-1][j], rows[-1][jn], o_pole), ((0, 1), (1, 1), (0.5, 1)), rgba_outer, col_lay)
+        _new_uv_face(bm, uv_lay, (in_rows[-1][jn], in_rows[-1][j], i_pole), ((1, 1), (0, 1), (0.5, 1)), rgba_matrix, col_lay)
+        _new_uv_face(bm, uv_lay, (rows[0][j], in_rows[0][j], in_rows[0][jn], rows[0][jn]),
+                     ((0, 0), (0, 0.2), (0.2, 0.2), (0.2, 0)), rgba_rim, col_lay)
+
+    # Rounded lamellar cristae baffles extending inward from alternating walls
+    for bi in range(5):
+        ux = (-0.54 + bi * 0.27) * rx
+        sign = 1.0 if bi % 2 == 0 else -1.0
+        baffle_pts = [
+            c + rot @ Vector((ux, sign * 0.72 * ry, -0.05 * rz)),
+            c + rot @ Vector((ux + 0.04 * rx * sign, sign * 0.16 * ry, -0.08 * rz)),
+            c + rot @ Vector((ux, -sign * 0.34 * ry, -0.06 * rz)),
+        ]
+        bm_add_organic_cisterna(bm, baffle_pts, lambda t: rot @ Vector((1, 0, 0)),
+                                half_height=0.22 * rz, thickness=0.14 * ry, end_taper=0.55,
+                                hex_tint="#f5a86c", profile_pts=8)
+
+
+def bm_add_helix_coil(bm, p0, p1, coil_r=0.024, wire_r=0.011, turns=3.2, steps=24,
+                      phase=0.0, rings=8, hex_tint=None, band_hex=None):
+    v0, v1 = Vector(p0), Vector(p1)
+    axis = (v1 - v0).normalized()
+    ref = Vector((0, 0, 1)) if abs(axis.z) < 0.9 else Vector((1, 0, 0))
+    u = ref.cross(axis).normalized()
+    w = axis.cross(u).normalized()
+    pts = []
+    for k in range(steps):
+        t = k / (steps - 1)
+        a = phase + t * turns * 2.0 * math.pi
+        pts.append(v0.lerp(v1, t) + (u * math.cos(a) + w * math.sin(a)) * coil_r)
+    bm_add_tube(bm, pts, wire_r, rings=rings, cap_start=True, cap_end=True, hex_tint=hex_tint)
+    if band_hex:
+        for bf in (0.24, 0.44, 0.64, 0.80):
+            idx = min(steps - 1, int(bf * (steps - 1)))
+            bm_add_sphere(bm, pts[idx], wire_r * 1.45, segs=8, rings=6, hex_tint=band_hex)
+
+
+def bm_add_ring_protein(bm, center, axis_vec, outer_r, inner_r, height, subunits=5, bulge=0.22, hex_tint=None, rings=8):
+    axis = Vector(axis_vec).normalized()
+    ref = Vector((1, 0, 0)) if abs(axis.x) < 0.9 else Vector((0, 0, 1))
+    u = (ref - axis * axis.dot(ref)).normalized()
+    v = axis.cross(u).normalized()
+    c = Vector(center)
+    ring_r = (outer_r + inner_r) * 0.5
+    sub_r = (outer_r - inner_r) * 0.52
+    for s in range(subunits):
+        ang = 2 * math.pi * s / subunits
+        dir_r = u * math.cos(ang) + v * math.sin(ang)
+        perp = axis.cross(dir_r).normalized()
+        pts = []
+        for k in range(8):
+            t = k / 7.0
+            y_off = (t - 0.5) * height
+            flare = 1.0 + bulge * (abs(t - 0.5) * 2.0) ** 1.75
+            twist = perp * (0.25 * sub_r * math.sin(t * math.pi * 2.0))
+            pts.append(c + axis * y_off + dir_r * (ring_r * flare) + twist)
+        bm_add_tube(bm, pts, lambda t: sub_r * (0.82 + 0.28 * math.sin(math.pi * t)), rings=rings, hex_tint=hex_tint)
+
+
+def bm_add_cryo_barrel_envelope(bm, center, height, outer_r, inner_r, arc=1.42 * math.pi,
+                                ang_center=-0.5 * math.pi, v_segs=14, u_segs=26,
+                                bulge_fn=None, inner_fn=None,
+                                hex_outer="#d9893d", hex_inner="#f5bc69", hex_cut="#f0a850"):
+    """Solid cryo-EM cutaway transmembrane molecular barrel (eliminates see-through spaghetti gaps!)."""
+    c = Vector(center)
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm)
+    co = _srgb_rgba(hex_outer)
+    ci = _srgb_rgba(hex_inner)
+    cc = _srgb_rgba(hex_cut)
+
+    out_rows, in_rows = [], []
+    for i in range(v_segs + 1):
+        t = i / v_segs
+        y = (t - 0.5) * height
+        # Softly rounded cryo-EM top & bottom rim chamfer (eliminates sharp 90-deg flat ends!)
+        end_round = 1.0 - 0.14 * (max(0.0, (0.08 - t) / 0.08) ** 2 + max(0.0, (t - 0.92) / 0.08) ** 2)
+        ro_base = outer_r * end_round * (bulge_fn(t) if bulge_fn else (1.0 + 0.14 * (abs(t - 0.5) * 2.0) ** 1.8))
+        ri_base = inner_r * (1.0 + 0.12 * (max(0.0, (0.08 - t) / 0.08) ** 2 + max(0.0, (t - 0.92) / 0.08) ** 2)) * (inner_fn(t) if inner_fn else (1.0 - 0.28 * math.exp(-((t - 0.72) ** 2) / 0.02)))
+        orow, irow = [], []
+        for s in range(u_segs + 1):
+            ang = ang_center - arc * 0.5 + arc * (s / u_segs)
+            # Subtle 4-fold cryo-EM domain lobing
+            lobe = 1.0 + 0.075 * math.cos(4.0 * ang) + 0.03 * math.sin(8.0 * ang + t * 3.0)
+            ca, sa = math.cos(ang), math.sin(ang)
+            orow.append(bm.verts.new(B(c + Vector((ro_base * lobe * ca, y, ro_base * lobe * sa)))))
+            irow.append(bm.verts.new(B(c + Vector((ri_base * ca, y, ri_base * sa)))))
+        out_rows.append(orow)
+        in_rows.append(irow)
+
+    for i in range(v_segs):
+        v0, v1 = i / v_segs, (i + 1) / v_segs
+        for s in range(u_segs):
+            u0, u1 = s / u_segs, (s + 1) / u_segs
+            _new_uv_face(bm, uv_lay, (out_rows[i][s], out_rows[i][s + 1], out_rows[i + 1][s + 1], out_rows[i + 1][s]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), co, col_lay)
+            _new_uv_face(bm, uv_lay, (in_rows[i][s], in_rows[i + 1][s], in_rows[i + 1][s + 1], in_rows[i][s + 1]),
+                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), ci, col_lay)
+        # Cutaway section faces on left & right edges
+        _new_uv_face(bm, uv_lay, (out_rows[i][0], out_rows[i + 1][0], in_rows[i + 1][0], in_rows[i][0]),
+                     ((0.0, v0), (0.0, v1), (0.25, v1), (0.25, v0)), cc, col_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[i][-1], in_rows[i][-1], in_rows[i + 1][-1], out_rows[i + 1][-1]),
+                     ((0.0, v0), (0.25, v0), (0.25, v1), (0.0, v1)), cc, col_lay)
+    # Top and bottom rim caps
+    for s in range(u_segs):
+        _new_uv_face(bm, uv_lay, (out_rows[0][s], in_rows[0][s], in_rows[0][s + 1], out_rows[0][s + 1]),
+                     ((s / u_segs, 0), (s / u_segs, 0.2), ((s + 1) / u_segs, 0.2), ((s + 1) / u_segs, 0)), cc, col_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[-1][s], out_rows[-1][s + 1], in_rows[-1][s + 1], in_rows[-1][s]),
+                     ((s / u_segs, 0), ((s + 1) / u_segs, 0), ((s + 1) / u_segs, 0.2), (s / u_segs, 0.2)), cc, col_lay)
+
+
+def bm_add_voltage_gated_channel(bm, base_center, height, pore_r, outer_r, hel_r,
+                                 hex_body, hex_pore, hex_vsd, hex_s4, hex_filter,
+                                 morph_state=0.0):
+    """Solid cryo-EM 4-domain voltage-gated channel cutaway + internal S5-S6 pore helices + flanking S1-S4 VSD paddles."""
+    bc = Vector(base_center)
+    up = Vector((0.0, 1.0, 0.0))
+
+    # 1. Solid cutaway pore-domain cryo-EM shell (back 255 degrees, opening +Z toward viewer to expose selectivity filter & S6 iris!)
+    bm_add_cryo_barrel_envelope(
+        bm, bc, height=height * 0.94, outer_r=outer_r, inner_r=pore_r,
+        arc=1.36 * math.pi, ang_center=-0.5 * math.pi, v_segs=14, u_segs=24,
+        bulge_fn=lambda t: (
+            1.02 + 0.16 * math.exp(-((t - 0.88) ** 2) / 0.03)
+            + 0.14 * morph_state * ((1.0 - t) ** 1.6)
+        ),
+        inner_fn=lambda t: (
+            (0.60 + 0.40 * (abs(t - 0.72) / 0.72))
+            * (0.58 + 0.56 * morph_state if t < 0.35 else 1.0)
+            + 0.36 * morph_state * ((1.0 - t) ** 1.5)
+        ),
+        hex_outer=hex_body, hex_inner=hex_pore, hex_cut=hex_body
+    )
+
+    # 2. Internal pore-lining S6 helical bundle-crossing + selectivity filter turrets (4 subunits visible inside cutaway!)
+    for ang_deg in (160, 215, 325, 20):
+        ang = math.radians(ang_deg)
+        dr = Vector((math.cos(ang), 0.0, math.sin(ang)))
+        perp = Vector((-dr.z, 0.0, dr.x))
+        s6_pts = []
+        for k in range(13):
+            t = k / 12.0
+            y = (t - 0.5) * height
+            # Constricted intracellular S6 bundle crossing at rest (morph=0), splays wide open at morph=1!
+            iris_pinch = (1.0 - morph_state) * 0.044 * math.exp(-((t - 0.22) ** 2) / 0.025)
+            filter_pinch = 0.022 * math.exp(-((t - 0.74) ** 2) / 0.014)
+            r = pore_r * 0.96 - iris_pinch - filter_pinch + morph_state * 0.048 * ((1.0 - t) ** 1.35)
+            a = 0.55 * (t - 0.5) + morph_state * 0.22 * (1.0 - t)
+            s6_pts.append(bc + dr * (r * math.cos(a)) + perp * (r * math.sin(a)) + up * y)
+        bm_add_tube(bm, s6_pts, lambda t: hel_r * (0.94 + 0.16 * math.sin(math.pi * t)), rings=10, hex_tint=hex_pore)
+
+        # Extracellular P-loop selectivity filter crown
+        p_top = bc + dr * (outer_r * 0.85) + up * (height * 0.44)
+        p_mid = bc + dr * (pore_r * 0.75) + up * (height * 0.49)
+        p_in = s6_pts[-3]
+        bm_add_tube(bm, catmull_rom([p_top, p_mid, p_in], 4), hel_r * 0.62, rings=8, hex_tint=hex_filter)
+
+    # 3. Sculpted Left & Right S1-S4 Voltage-Sensing Domain (VSD) Lobes with sliding positive S4 paddle!
+    for side in (-1.0, 1.0):
+        vsd_dir = Vector((side * 0.94, 0.0, 0.18)).normalized()
+        vsd_perp = Vector((-vsd_dir.z, 0.0, vsd_dir.x))
+        vsd_c = bc + vsd_dir * (outer_r + hel_r * 1.55)
+        h_vsd = height * 0.78
+        # Solid compact S1-S3 VSD cryo-EM casing
+        bm_add_ellipsoid(bm, vsd_c + up * (morph_state * 0.018),
+                         (hel_r * 2.15, h_vsd * 0.48, hel_r * 1.85),
+                         u_segs=14, v_segs=10, noise_amp=0.06, seed=side * 2.1, hex_tint=hex_vsd)
+        # Exposed front-facing S4 voltage-sensor helix with bright (+) arginine charge rungs sliding UP on depolarization!
+        s4_lift = morph_state * 0.088
+        s4_base = vsd_c + Vector((side * 0.01, -h_vsd * 0.48 + s4_lift, hel_r * 1.65))
+        s4_top = vsd_c + Vector((side * 0.01, h_vsd * 0.46 + s4_lift, hel_r * 1.65))
+        bm_add_helix_coil(bm, s4_base, s4_top, coil_r=hel_r * 0.24, wire_r=hel_r * 0.56,
+                          turns=2.8, steps=18, phase=0.4, rings=8, hex_tint=hex_vsd, band_hex=hex_s4)
+        # Horizontal S4-S5 cytoplasmic coupling lever pulling the S6 pore open!
+        lever_end = bc + Vector((side * (pore_r * 0.95 + morph_state * 0.042), -height * 0.34, 0.03))
+        bm_add_tube(bm, [s4_base, s4_base.lerp(lever_end, 0.5) - up * 0.015, lever_end],
+                    hel_r * 0.52, rings=8, hex_tint=hex_vsd)
+
+
+def build_dual_morph_coords(bm_builder_fn):
+    bm0 = bmesh.new()
+    bm_builder_fn(bm0, 0.0)
+    bm1 = bmesh.new()
+    bm_builder_fn(bm1, 1.0)
+    bm0.verts.ensure_lookup_table()
+    bm1.verts.ensure_lookup_table()
+    if len(bm0.verts) != len(bm1.verts):
+        bm1.free()
+        return bm0, None
+    morph_cos = [Vector(v.co) for v in bm1.verts]
+    bm1.free()
+    return bm0, morph_cos
+
+
+def apply_morph_target(obj, name, morph_cos):
+    if not obj.data.shape_keys:
+        obj.shape_key_add(name="Basis", from_mix=False)
+    sk = obj.shape_key_add(name=name, from_mix=False)
+    if morph_cos and len(morph_cos) == len(obj.data.vertices):
+        for i, co in enumerate(morph_cos):
+            sk.data[i].co = co
+    return sk
+
+
 def export_glb(filename: str):
     path = OUT_DIR / filename
     backup_existing(path)
     staging = path.with_suffix(".staging.glb")
+    # Guard: ensure every mesh stays safely below 65,535 verts for 100% glTF 2.0 UINT16/UINT32 safety
+    for obj in bpy.context.scene.objects:
+        if obj.type == "MESH" and len(obj.data.vertices) > 55000:
+            raise RuntimeError(f"Mesh {obj.name} has {len(obj.data.vertices)} verts (> 55k safety ceiling)")
     bpy.ops.export_scene.gltf(
         filepath=str(staging),
         export_format="GLB",
@@ -878,186 +1089,283 @@ def export_glb(filename: str):
 def build_neuron_cell():
     reset_scene()
     soma_c = Vector((-2.35, 0.0, 0.0))
-    cut_dir = Vector((0.10, 0.08, 0.99)).normalized()
-    cut_dot = 0.24
-
-    def cell_wave_coord(p):
-        if p.x < -1.82:
-            d = (p - soma_c).length
-            return max(0.0, min(0.28, 0.28 - 0.145 * max(0.0, d - 0.45)))
-        return max(0.28, min(1.0, 0.28 + (p.x + 1.82) / 5.42 * 0.72))
 
     def axon_center(x):
-        u = (x + 1.82) / 4.48
-        return Vector((x, 0.055 * math.sin(u * math.pi * 1.65), 0.032 * math.cos(u * math.pi * 1.45) - 0.02))
+        u = (x + 1.84) / 4.50
+        return Vector((x, 0.050 * math.sin(u * math.pi * 1.65), 0.026 * math.cos(u * math.pi * 1.45) - 0.015))
 
     def axon_radius(x):
         if x < -1.34:
-            t = max(0.0, min(1.0, (x + 1.82) / 0.48))
-            return 0.25 * ((1.0 - t) ** 1.80) + 0.088
+            t = max(0.0, min(1.0, (x + 1.84) / 0.50))
+            return 0.236 * ((1.0 - t) ** 1.72) + 0.088
         if x < -0.94:
             return 0.088 - 0.011 * ((x + 1.34) / 0.40)
         return 0.077 - 0.007 * max(0.0, (x + 0.94) / 3.60)
 
-    dend_specs = [
-        ((-0.96, 0.14, -0.20), 1.56, 0.104, True, 0.22),
-        ((-0.78, 0.58, -0.22), 1.48, 0.098, True, 0.28),
-        ((-0.26, 0.92, -0.25), 1.38, 0.092, True, 0.34),
-        ((0.26, 0.90, -0.32), 1.24, 0.084, False, 0.32),
-        ((-0.74, -0.62, -0.25), 1.45, 0.096, True, 0.25),
-        ((-0.18, -0.92, -0.32), 1.30, 0.086, False, 0.28),
-        ((0.30, -0.82, -0.44), 1.20, 0.080, False, 0.30),
-        ((-0.66, -0.05, -0.76), 1.38, 0.090, False, 0.18),
-    ]
+    def axon_wave_u(x):
+        # Strictly maps Hillock (-1.84) -> Terminal tip (+3.62) onto [0.30, 1.00]
+        return max(0.30, min(1.0, 0.30 + (x + 1.84) / 5.46 * 0.70))
 
-    # 1. Unified Soma cutaway blending cleanly toward the axon hillock funnel
-    mat_soma = make_material("MatSoma", "#d48573", kind="membrane", rough_min=0.28, rough_max=0.44, normal_strength=0.16)
-    bm = bmesh.new()
+    dend_specs = [
+        ((-0.96, 0.14, -0.18), 1.54, 0.100, True, 0.22),
+        ((-0.78, 0.58, -0.22), 1.46, 0.095, True, 0.28),
+        ((-0.26, 0.92, -0.24), 1.36, 0.088, True, 0.34),
+        ((0.22, 0.90, -0.32), 1.22, 0.082, False, 0.30),
+        ((-0.74, -0.62, -0.24), 1.44, 0.094, True, 0.25),
+        ((-0.18, -0.92, -0.30), 1.28, 0.084, False, 0.28),
+        ((0.24, -0.84, -0.40), 1.18, 0.078, False, 0.30),
+        ((-0.66, -0.05, -0.74), 1.34, 0.088, False, 0.18),
+    ]
     dend_dirs = [Vector(row[0]).normalized() for row in dend_specs]
 
+    # 1. Seamless X-Axis Cutaway Soma (opens flush into Axon_hillock at x=-1.84 with matching cutaway arc!)
+    mat_soma = make_material("MatSoma", "#d98c78", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14)
+    bm = bmesh.new()
+    uv_soma = _uv_layer(bm)
+    col_soma = _col_layer(bm)
+    wav_soma = _wave_layer(bm)
+
+    # Exact hillock entry anchor at x = -1.84
+    h_entry = axon_center(-1.84)
+    h_r_out = axon_radius(-1.84)  # 0.324
+    h_r_in = h_r_out - 0.042
+    cut_arc = 1.42 * math.pi
+    cut_ang_c = math.pi  # In bm_add_cutaway_tube_shell frame for +X tangent: radial=+Z, perp=-Y => ang=pi is -Z (back), 0 is +Z (front open!)
+
     def soma_lump(d):
-        hillock_flare = 0.08 * max(0.0, d.x) ** 2.6
         dend_flare = 0.0
         for dd in dend_dirs:
             dp = max(0.0, d.dot(dd))
             if dp > 0.72:
-                dend_flare += 0.28 * ((dp - 0.72) / 0.28) ** 2
-        lobe = 0.045 * math.sin(4 * math.atan2(d.y, d.z) + 0.4) * (1.0 - abs(d.x) * 0.4)
-        ripple = 0.015 * math.cos(7 * math.atan2(d.y, d.x) + d.z * 3.0)
-        return 1.0 + hillock_flare + min(0.34, dend_flare) + lobe + ripple
+                dend_flare += 0.24 * ((dp - 0.72) / 0.28) ** 2
+        lobe = 0.036 * math.sin(4 * math.atan2(d.y, d.z) + 0.4) * (1.0 - abs(d.x) * 0.45)
+        return 1.0 + min(0.28, dend_flare) + lobe
 
-    bm_add_cutaway_dome(bm, soma_c, (0.58, 0.54, 0.52), thickness=0.042,
-                        cut_dir=cut_dir, cut_dot=cut_dot, u_segs=64, v_segs=38, lump_fn=soma_lump,
-                        hex_outer="#d48573", hex_inner="#b36858")
-    create_mesh_object("Cell_body_Soma", bm, mat_soma, "Cell body (Soma)", "#d48573",
-                       amp=0.07, freq=5.5, seed=1.1, part_id="soma", wave_fn=cell_wave_coord,
-                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((-0.26, 0.44, 0.16)))]})
+    # Parameterize Soma along theta from theta0 (flush with hillock port at x=-1.84) -> pi (left pole)
+    theta0 = math.acos(max(-0.95, min(0.95, (h_entry.x - soma_c.x) / 0.60)))  # ~0.55 rad
+    v_segs_s, u_segs_s = 28, 36
+    s_out, s_in, s_lip0, s_lip1 = [], [], [], []
+    # Match exact hillock radial/perp basis: tangent=(1,0,0), radial=(0,0,1), perp=(0,-1,0)
+    rad_v, perp_v = Vector((0, 0, 1)), Vector((0, -1, 0))
 
-    # 2. Nucleus with bilayer lip, contrasted dark chromatin matrix, 32 Nuclear Pore Complexes + heterogeneous Nucleolus
-    mat_nuc = make_material("MatNucleus", "#866bb5", kind="organelle", rough_min=0.30, rough_max=0.46, normal_strength=0.30)
+    def soma_ring_pt(theta, ang, is_inner):
+        t_port = max(0.0, min(1.0, (theta - theta0) / 0.42))
+        blend = t_port * t_port * (3.0 - 2.0 * t_port)
+        # Analytic ellipsoid point around soma_c
+        ct, st = math.cos(theta), math.sin(theta)
+        dir_r = rad_v * math.cos(ang) + perp_v * math.sin(ang)
+        d = Vector((ct, dir_r.y * st, dir_r.z * st)).normalized()
+        lump = soma_lump(d)
+        sc = 0.926 if is_inner else 1.0
+        p_ell = Vector((
+            soma_c.x + ct * 0.60 * sc * lump,
+            soma_c.y + dir_r.y * st * 0.56 * sc * lump,
+            soma_c.z + dir_r.z * st * 0.54 * sc * lump,
+        ))
+        # Exact hillock entry circle point
+        r_h = h_r_in if is_inner else h_r_out
+        p_port = h_entry + dir_r * r_h
+        return p_port.lerp(p_ell, blend)
+
+    for i in range(v_segs_s):
+        theta = theta0 + (math.pi - theta0) * (i / v_segs_s)
+        orow, irow = [], []
+        for s in range(u_segs_s + 1):
+            ang = cut_ang_c - cut_arc * 0.5 + cut_arc * (s / u_segs_s)
+            orow.append(bm.verts.new(B(soma_ring_pt(theta, ang, False))))
+            irow.append(bm.verts.new(B(soma_ring_pt(theta, ang, True))))
+        a_lo = cut_ang_c - cut_arc * 0.5 - 0.045
+        a_hi = cut_ang_c + cut_arc * 0.5 + 0.045
+        s_lip0.append(bm.verts.new(B(0.5 * (soma_ring_pt(theta, a_lo, False) + soma_ring_pt(theta, a_lo, True)))))
+        s_lip1.append(bm.verts.new(B(0.5 * (soma_ring_pt(theta, a_hi, False) + soma_ring_pt(theta, a_hi, True)))))
+        s_out.append(orow)
+        s_in.append(irow)
+
+    c_soma_o = _srgb_rgba("#d98c78")
+    c_soma_i = _srgb_rgba("#b86f5e")
+    c_soma_r = _srgb_rgba("#e39e8a")
+    for i in range(v_segs_s - 1):
+        v0, v1 = i / v_segs_s, (i + 1) / v_segs_s
+        # Wave coordinate runs smoothly from 0.24 (left soma) -> 0.30 (hillock mouth)
+        w0 = 0.30 - 0.06 * v0
+        w1 = 0.30 - 0.06 * v1
+        for s in range(u_segs_s):
+            u0, u1 = s / u_segs_s, (s + 1) / u_segs_s
+            _new_uv_face(bm, uv_soma, (s_out[i][s], s_out[i][s + 1], s_out[i + 1][s + 1], s_out[i + 1][s]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), c_soma_o, col_soma, (w0, w0, w1, w1), wav_soma)
+            _new_uv_face(bm, uv_soma, (s_in[i][s], s_in[i + 1][s], s_in[i + 1][s + 1], s_in[i][s + 1]),
+                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), c_soma_i, col_soma, (w0, w1, w1, w0), wav_soma)
+        # Beveled cutaway front lip
+        _new_uv_face(bm, uv_soma, (s_out[i][0], s_out[i + 1][0], s_lip0[i + 1], s_lip0[i]),
+                     ((0.0, v0), (0.0, v1), (0.12, v1), (0.12, v0)), c_soma_r, col_soma, (w0, w1, w1, w0), wav_soma)
+        _new_uv_face(bm, uv_soma, (s_lip0[i], s_lip0[i + 1], s_in[i + 1][0], s_in[i][0]),
+                     ((0.12, v0), (0.12, v1), (0.24, v1), (0.24, v0)), c_soma_i, col_soma, (w0, w1, w1, w0), wav_soma)
+        _new_uv_face(bm, uv_soma, (s_out[i][-1], s_lip1[i], s_lip1[i + 1], s_out[i + 1][-1]),
+                     ((0.0, v0), (0.12, v0), (0.12, v1), (0.0, v1)), c_soma_r, col_soma, (w0, w0, w1, w1), wav_soma)
+        _new_uv_face(bm, uv_soma, (s_lip1[i], s_in[i][-1], s_in[i + 1][-1], s_lip1[i + 1]),
+                     ((0.12, v0), (0.24, v0), (0.24, v1), (0.12, v1)), c_soma_i, col_soma, (w0, w0, w1, w1), wav_soma)
+
+    # Close left soma pole smoothly onto single pole vertices (zero degenerate tris!)
+    o_lpole = bm.verts.new(B(soma_ring_pt(math.pi, 0.0, False)))
+    i_lpole = bm.verts.new(B(soma_ring_pt(math.pi, 0.0, True)))
+    m_lpole = bm.verts.new(B(0.5 * (soma_ring_pt(math.pi, 0.0, False) + soma_ring_pt(math.pi, 0.0, True))))
+    for s in range(u_segs_s):
+        u0, u1 = s / u_segs_s, (s + 1) / u_segs_s
+        _new_uv_face(bm, uv_soma, (s_out[-1][s], s_out[-1][s + 1], o_lpole), ((u0, 0.96), (u1, 0.96), (0.5, 1.0)), c_soma_o, col_soma, 0.24, wav_soma)
+        _new_uv_face(bm, uv_soma, (s_in[-1][s + 1], s_in[-1][s], i_lpole), ((u1, 0.96), (u0, 0.96), (0.5, 1.0)), c_soma_i, col_soma, 0.24, wav_soma)
+    _new_uv_face(bm, uv_soma, (s_out[-1][0], o_lpole, m_lpole, s_lip0[-1]), ((0, 0.96), (0, 1), (0.12, 1), (0.12, 0.96)), c_soma_r, col_soma, 0.24, wav_soma)
+    _new_uv_face(bm, uv_soma, (s_lip0[-1], m_lpole, i_lpole, s_in[-1][0]), ((0.12, 0.96), (0.12, 1), (0.24, 1), (0.24, 0.96)), c_soma_i, col_soma, 0.24, wav_soma)
+    _new_uv_face(bm, uv_soma, (s_out[-1][-1], s_lip1[-1], m_lpole, o_lpole), ((0, 0.96), (0.12, 0.96), (0.12, 1), (0, 1)), c_soma_r, col_soma, 0.24, wav_soma)
+    _new_uv_face(bm, uv_soma, (s_lip1[-1], s_in[-1][-1], i_lpole, m_lpole), ((0.12, 0.96), (0.24, 0.96), (0.24, 1), (0.12, 1)), c_soma_i, col_soma, 0.24, wav_soma)
+
+    create_mesh_object("Cell_body_Soma", bm, mat_soma, "Cell body (Soma)", "#d98c78",
+                       amp=0.05, freq=5.5, seed=1.1, part_id="soma",
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((-0.24, 0.48, 0.14)))]})
+
+    # 2. Nucleus (with chromatin strands + 32 NPCs) & Properly Lit Nucleolus
+    mat_nuc = make_material("MatNucleus", "#9a7fd1", kind="organelle", rough_min=0.30, rough_max=0.46, normal_strength=0.26)
     bm = bmesh.new()
-    nuc_c = soma_c + Vector((-0.05, 0.02, -0.04))
-    bm_add_cutaway_dome(bm, nuc_c, (0.242, 0.232, 0.232), thickness=0.026,
-                        cut_dir=(0.24, 0.15, 0.96), cut_dot=0.28, u_segs=44, v_segs=28,
-                        hex_outer="#9177c2", hex_inner="#5a428a")
-    for k in range(32):
+    nuc_c = soma_c + Vector((-0.07, 0.01, -0.06))
+    bm_add_cutaway_dome(bm, nuc_c, (0.215, 0.208, 0.208), thickness=0.024,
+                        cut_dir=(0.18, 0.10, 0.978), cut_dot=0.28, u_segs=38, v_segs=22,
+                        hex_outer="#9c80d4", hex_inner="#6b51a3", hex_rim="#baa2eb")
+    # Delicate heterochromatin / euchromatin strands inside nuclear lamina
+    for ci in range(5):
+        ang0 = ci * 1.25
+        c_pts = []
+        for k in range(7):
+            t = k / 6.0
+            a = ang0 + t * 2.1
+            r = 0.13 + 0.03 * math.sin(t * math.pi * 2.0 + ci)
+            c_pts.append(nuc_c + Vector((r * math.cos(a), r * math.sin(a), -0.06 - 0.07 * math.sin(t * math.pi))))
+        bm_add_tube(bm, c_pts, 0.0085, rings=7, hex_tint="#8266ba")
+    # 30 Nuclear Pore Complexes embedded on outer nuclear envelope
+    for k in range(30):
         phi = k * 2.39996
-        yy = 1.0 - (k / 31.0) * 1.78
+        yy = 1.0 - (k / 29.0) * 1.76
         rr = math.sqrt(max(0.0, 1.0 - yy * yy))
         d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
-        if d.dot(Vector((0.24, 0.15, 0.96)).normalized()) < 0.22:
-            bm_add_torus(bm, nuc_c + d * 0.242, d, 0.017, 0.0055, maj_segs=12, min_segs=6, hex_tint="#bfa6f2")
-    create_mesh_object("Nucleus", bm, mat_nuc, "Nucleus", "#866bb5", amp=0.07, freq=8.0, seed=2.4,
-                       extras={"pin_anchor": [round(v, 4) for v in (nuc_c + Vector((0.02, 0.20, 0.12)))]})
+        if d.dot(Vector((0.18, 0.10, 0.978)).normalized()) < 0.20:
+            bm_add_torus(bm, nuc_c + d * 0.214, d, 0.015, 0.0048, maj_segs=10, min_segs=6, hex_tint="#cbb5fa")
+    create_mesh_object("Nucleus", bm, mat_nuc, "Nucleus", "#9a7fd1", amp=0.055, freq=8.0, seed=2.4,
+                       extras={"pin_anchor": [round(v, 4) for v in (nuc_c + Vector((0.02, 0.18, 0.08)))]})
 
-    mat_ncl = make_material("MatNucleolus", "#492d75", kind="organelle", rough_min=0.42, rough_max=0.62, normal_strength=0.40)
+    mat_ncl = make_material("MatNucleolus", "#7452ad", kind="organelle", rough_min=0.36, rough_max=0.52, normal_strength=0.32)
     bm = bmesh.new()
-    bm_add_ellipsoid(bm, nuc_c + Vector((-0.02, 0.01, -0.01)), (0.088, 0.082, 0.084),
-                     u_segs=26, v_segs=18, noise_amp=0.11, seed=3.1, hex_tint="#4a2e78")
-    for sub in ((0.036, 0.024, 0.020), (-0.034, -0.022, 0.018)):
-        bm_add_sphere(bm, nuc_c + Vector((-0.02, 0.01, -0.01)) + Vector(sub), 0.032, segs=12, rings=8, hex_tint="#6c4ba1")
-    create_mesh_object("Nucleolus", bm, mat_ncl, "Nucleolus", "#492d75", amp=0.10, freq=12.0, seed=3.2,
-                       extras={"pin_anchor": [round(v, 4) for v in (nuc_c + Vector((-0.02, 0.01, 0.07)))]})
+    ncl_c = nuc_c + Vector((-0.015, 0.01, -0.02))
+    bm_add_ellipsoid(bm, ncl_c, (0.078, 0.074, 0.075), u_segs=22, v_segs=14, noise_amp=0.10, seed=3.1, hex_tint="#7352ab")
+    for sub in ((0.032, 0.020, 0.024), (-0.030, -0.018, 0.022), (0.008, -0.028, 0.020)):
+        bm_add_sphere(bm, ncl_c + Vector(sub), 0.026, segs=12, rings=8, hex_tint="#a484db")
+    create_mesh_object("Nucleolus", bm, mat_ncl, "Nucleolus", "#7452ad", amp=0.07, freq=12.0, seed=3.2,
+                       extras={"pin_anchor": [round(v, 4) for v in (ncl_c + Vector((0.0, 0.0, 0.075)))]})
 
-    # 3. Perinuclear Nissl Rough ER Cisternae (studded with polyribosome beads) & Fenestrated Golgi
-    mat_nissl = make_material("MatNissl", "#5ca8bf", kind="organelle", rough_min=0.32, rough_max=0.48, normal_strength=0.36)
+    # 3. Pillowed Perinuclear Nissl Rough ER Cisternae (zero collision with mitochondria!) & Cupped Fenestrated Golgi
+    mat_nissl = make_material("MatNissl", "#68b5cc", kind="organelle", rough_min=0.30, rough_max=0.44, normal_strength=0.28)
     bm = bmesh.new()
     nissl_arcs = [
-        (Vector((-0.34, 0.20, -0.04)), 0.135, 0.45, 2.30),
-        (Vector((-0.36, -0.15, -0.03)), 0.145, 2.85, 4.75),
-        (Vector((-0.14, -0.32, -0.05)), 0.130, 3.65, 5.45),
-        (Vector((-0.10, 0.31, -0.05)), 0.120, 0.70, 2.55),
+        # Strictly tucked in upper-left & lower-left perinuclear crescent (clear of mitochondria at (+0.12, +-0.30))
+        (Vector((-0.07, 0.02, -0.10)), 0.275, 1.95, 2.90),
+        (Vector((-0.07, -0.02, -0.10)), 0.275, 3.38, 4.35),
+        (Vector((-0.07, 0.01, -0.24)), 0.265, 2.25, 3.95),
     ]
     for offset, arc_r, a0, a1 in nissl_arcs:
         for layer in range(3):
-            r_cur = arc_r + layer * 0.028
+            r_cur = arc_r + layer * 0.036
             pts = [
                 soma_c + offset + Vector((r_cur * math.cos(a0 + (a1 - a0) * t),
                                           r_cur * math.sin(a0 + (a1 - a0) * t),
-                                          0.018 * math.sin(t * math.pi)))
+                                          0.014 * math.sin(t * math.pi)))
                 for t in [k / 12.0 for k in range(13)]
             ]
-            bm_add_ribbon_sheet(bm, pts, lambda t, p0=pts[0]: (p0 - soma_c), half_height=0.036, thickness=0.011,
-                                hex_tint="#4a95ab" if layer % 2 else "#78c8e0")
-            for k in (2, 5, 8, 10):
-                bm_add_sphere(bm, pts[k] + Vector((0.0, 0.0, 0.022)), 0.0085, segs=7, rings=5, hex_tint="#a6e6f5")
-    create_mesh_object("Nissl_bodies", bm, mat_nissl, "Nissl bodies (Rough ER)", "#5ca8bf",
-                       amp=0.07, freq=14.0, seed=4.2,
-                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((-0.14, -0.35, 0.04)))]})
+            bm_add_organic_cisterna(bm, pts, lambda t, p0=pts[len(pts) // 2]: (p0 - (soma_c + offset)),
+                                    half_height=0.034, thickness=0.015, end_taper=0.32,
+                                    hex_tint="#56a5bd" if layer % 2 else "#7fd0e6", profile_pts=8)
+            for k in (2, 4, 6, 8, 10):
+                bm_add_sphere(bm, pts[k] + Vector((0.0, 0.0, 0.028)), 0.0068, segs=8, rings=6, hex_tint="#b6eefc")
+    create_mesh_object("Nissl_bodies", bm, mat_nissl, "Nissl bodies (Rough ER)", "#68b5cc",
+                       amp=0.055, freq=14.0, seed=4.2,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((-0.34, -0.24, -0.05)))]})
 
-    mat_golgi = make_material("MatGolgi", "#e6b85c", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.28)
+    mat_golgi = make_material("MatGolgi", "#edb958", kind="organelle", rough_min=0.26, rough_max=0.40, normal_strength=0.22)
     bm = bmesh.new()
-    for layer in range(5):
-        cr = 0.22 + layer * 0.026
+    # Positioned cleanly in anterior-right perinuclear zone (z = -0.04..+0.04), well in front of posterior microtubules!
+    for layer in range(4):
+        cr = 0.21 + layer * 0.030
         pts = [
-            soma_c + Vector((0.08 + cr * math.cos(-0.62 + 1.24 * t),
-                             cr * math.sin(-0.62 + 1.24 * t),
-                             0.02 + 0.025 * math.sin(t * math.pi)))
+            soma_c + Vector((0.04 + cr * math.cos(-0.56 + 1.12 * t),
+                             cr * math.sin(-0.56 + 1.12 * t),
+                             -0.02 + 0.028 * math.sin(t * math.pi)))
             for t in [k / 12.0 for k in range(13)]
         ]
-        bm_add_ribbon_sheet(bm, pts, lambda t: Vector((1.0, 0.0, 0.0)), half_height=0.032, thickness=0.010,
-                            hex_tint="#dca645" if layer < 3 else "#f7cf79")
-        bm_add_sphere(bm, pts[0] + Vector((0.01, -0.01, 0.01)), 0.013, segs=8, rings=6, hex_tint="#ffdf94")
-        bm_add_sphere(bm, pts[-1] + Vector((0.01, 0.01, 0.01)), 0.013, segs=8, rings=6, hex_tint="#ffdf94")
-    for vy, vz in ((0.18, 0.05), (-0.17, 0.04), (0.06, 0.08), (-0.06, 0.07)):
-        bm_add_sphere(bm, soma_c + Vector((0.38, vy, vz)), 0.018, segs=12, rings=8, hex_tint="#ffdf94")
-    create_mesh_object("Golgi_apparatus", bm, mat_golgi, "Golgi apparatus", "#e6b85c",
-                       amp=0.06, freq=11.0, seed=5.0,
-                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.30, 0.0, 0.06)))]})
+        bm_add_organic_cisterna(bm, pts, lambda t: Vector((1.0, 0.0, 0.0)),
+                                half_height=0.032, thickness=0.015, end_taper=0.45,
+                                hex_tint="#e0a846" if layer < 2 else "#fad482", profile_pts=8)
+        bm_add_sphere(bm, pts[0] + Vector((0.006, -0.014, 0.005)), 0.014, segs=10, rings=7, hex_tint="#ffe29c")
+        bm_add_sphere(bm, pts[-1] + Vector((0.006, 0.014, 0.005)), 0.014, segs=10, rings=7, hex_tint="#ffe29c")
+    for vy, vz in ((0.14, 0.02), (-0.14, 0.02), (0.04, 0.05), (-0.05, 0.04)):
+        bm_add_sphere(bm, soma_c + Vector((0.36, vy, vz)), 0.015, segs=10, rings=7, hex_tint="#ffe29c")
+    create_mesh_object("Golgi_apparatus", bm, mat_golgi, "Golgi apparatus", "#edb958",
+                       amp=0.05, freq=11.0, seed=5.0,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.28, 0.0, 0.04)))]})
 
-    # 4. High-Contrast Cristae Mitochondria
-    mat_mito = make_material("MatMitochondria", "#d95d43", kind="organelle", rough_min=0.24, rough_max=0.42, normal_strength=0.28)
+    # 4. Collision-Free Rounded-Cristae Mitochondria (Soma, Hillock, Cutaway Axon, and Unobstructed Hero Bouton!)
+    mat_mito = make_material("MatMitochondria", "#db664d", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.22)
     bm = bmesh.new()
     mito_specs = [
-        (soma_c + Vector((-0.24, 0.31, -0.02)), (0.088, 0.038, 0.038), (0.2, 0.1, 0.7)),
-        (soma_c + Vector((0.22, 0.24, 0.00)), (0.092, 0.040, 0.040), (-0.1, 0.2, -0.5)),
-        (soma_c + Vector((0.15, -0.25, -0.02)), (0.086, 0.036, 0.036), (0.15, -0.1, 0.4)),
-        (soma_c + Vector((-0.34, -0.25, -0.06)), (0.078, 0.034, 0.034), (0.1, 0.2, 1.1)),
-        (axon_center(-1.54) + Vector((0, -0.03, 0.0)), (0.074, 0.028, 0.028), (0.0, 0.0, -0.14)),
-        (axon_center(0.22) + Vector((0, 0.02, -0.01)), (0.074, 0.024, 0.024), (0.0, 0.0, 0.08)),
-        (axon_center(0.49) + Vector((0, -0.02, -0.01)), (0.074, 0.024, 0.024), (0.0, 0.0, -0.08)),
-        (Vector((3.36, 0.12, 0.02)), (0.078, 0.030, 0.030), (0.1, -0.1, 0.12)),
+        # Strictly clear of Nucleus (r=0.215 at (-0.07,0.01,-0.06)), Nissl (left), and Golgi (right-mid)
+        (soma_c + Vector((0.05, 0.33, -0.05)), (0.088, 0.038, 0.038), (0.15, 0.10, -0.25)),
+        (soma_c + Vector((0.06, -0.32, -0.05)), (0.086, 0.038, 0.038), (-0.15, 0.10, 0.28)),
+        (soma_c + Vector((-0.34, 0.02, -0.04)), (0.080, 0.036, 0.036), (0.10, 0.12, 1.48)),
+        (axon_center(-1.54) + Vector((0.0, -0.055, -0.04)), (0.072, 0.027, 0.027), (0.0, 0.0, -0.18)),
+        (axon_center(0.18) + Vector((0.0, -0.030, -0.025)), (0.068, 0.021, 0.021), (0.0, 0.0, 0.06)),
+        (axon_center(0.48) + Vector((0.0, 0.028, -0.025)), (0.068, 0.021, 0.021), (0.0, 0.0, -0.06)),
+        # Cleanly nestled inside the upper cavity of the cutaway hero bouton (3.44, 0.14, 0.08)!
+        (Vector((3.45, 0.21, 0.05)), (0.064, 0.026, 0.026), (0.12, -0.08, 0.18)),
     ]
     for pos, rad, rot in mito_specs:
         bm_add_cutaway_mitochondrion(bm, pos, rad, rot)
-    create_mesh_object("Mitochondria", bm, mat_mito, "Mitochondria", "#d95d43", amp=0.06, freq=14.0, seed=6.1,
-                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.22, 0.24, 0.04)))]})
+    create_mesh_object("Mitochondria", bm, mat_mito, "Mitochondria", "#db664d", amp=0.05, freq=14.0, seed=6.1,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.05, 0.33, 0.00)))]})
 
-    # 5. Non-intersecting Microtubule Cytoskeleton curving cleanly around Nucleus -> Hillock -> Axon
-    mat_cyto = make_material("MatCytoskeleton", "#9ad1c4", kind="myelin", rough_min=0.26, rough_max=0.40, normal_strength=0.22)
+    # 5. Smooth Continuous Microtubules curving BEHIND Nucleus & Golgi -> Funneling Smoothly Through Hillock -> Axon!
+    mat_cyto = make_material("MatCytoskeleton", "#9ad6c8", kind="myelin", rough_min=0.26, rough_max=0.38, normal_strength=0.16)
     bm = bmesh.new()
     for idx in range(6):
         ang = (idx / 6.0) * 2.0 * math.pi
-        cy_off = 0.29 * math.cos(ang)
-        cz_off = -0.06 + 0.16 * math.sin(ang)
-        p_soma0 = nuc_c + Vector((-0.18, cy_off * 1.1, cz_off - 0.06))
-        p_soma1 = nuc_c + Vector((0.18, cy_off * 0.92, cz_off - 0.03))
-        p_hill = axon_center(-1.72) + Vector((0.0, cy_off * 0.35, 0.01 * math.sin(ang)))
-        pts = catmull_rom([p_soma0, p_soma1, p_hill], samples_per_seg=6)
-        for k in range(34):
-            x = -1.62 + 4.28 * (k / 33.0)
+        # Route strictly posterior to Nucleus (z_back ~ -0.34..-0.28) and above/below Golgi!
+        cy_soma = (0.31 if idx % 2 == 0 else -0.31) * (0.55 + 0.45 * abs(math.sin(ang + 0.4)))
+        cz_soma = -0.32 + 0.05 * math.cos(ang)
+        ctrl = [
+            soma_c + Vector((-0.34, cy_soma * 0.95, cz_soma - 0.03)),
+            soma_c + Vector((-0.06, cy_soma * 1.02, cz_soma - 0.02)),
+            soma_c + Vector((0.24, cy_soma * 0.65, cz_soma + 0.08)),
+            axon_center(-1.74) + Vector((0.0, cy_soma * 0.30, -0.08 + 0.04 * math.sin(ang))),
+            axon_center(-1.38) + Vector((0.0, 0.036 * math.cos(ang), -0.02 + 0.026 * math.sin(ang))),
+        ]
+        for x in (-0.95, -0.30, 0.35, 1.00, 1.65, 2.25, 2.64):
             c = axon_center(x)
-            scale = 1.0 if x > -1.2 else 1.0 + 1.4 * ((-1.2 - x) / 0.42)
-            twist = ang + x * 0.78
-            pts.append(c + Vector((0.0, scale * 0.024 * math.cos(twist), scale * 0.024 * math.sin(twist))))
-        bm_add_tube(bm, pts, 0.0072, rings=8)
-    create_mesh_object("Cytoskeleton_microtubules", bm, mat_cyto, "Microtubule cytoskeleton", "#9ad1c4",
-                       amp=0.05, freq=8.0, seed=7.0,
-                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.24) + Vector((0.0, 0.03, 0.04)))]})
+            twist = ang + x * 0.55
+            ctrl.append(c + Vector((0.0, 0.022 * math.cos(twist), 0.020 * math.sin(twist))))
+        pts = catmull_rom(ctrl, samples_per_seg=8)
+        bm_add_tube(bm, pts, 0.0068, rings=8)
+    create_mesh_object("Cytoskeleton_microtubules", bm, mat_cyto, "Microtubule cytoskeleton", "#9ad6c8",
+                       amp=0.045, freq=8.0, seed=7.0,
+                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.24) + Vector((0.0, 0.02, 0.03)))]})
 
     bm = bmesh.new()
     axp_pts = [axon_center(-0.02 + 0.70 * (k / 16.0)) for k in range(17)]
-    bm_add_tube(bm, axp_pts, lambda t: axon_radius(-0.02 + 0.70 * t) - 0.020, rings=18)
+    bm_add_tube(bm, axp_pts, lambda t: axon_radius(-0.02 + 0.70 * t) - 0.019, rings=18)
     create_mesh_object("Axoplasm_core", bm,
-                       make_material("MatAxoplasm", "#3f7d85", kind="membrane", rough_min=0.14, rough_max=0.24, alpha=0.24, normal_strength=0.10),
-                       "Axoplasm (Cytosolic gel)", "#3f7d85", amp=0.04, freq=6.0, seed=7.4,
+                       make_material("MatAxoplasm", "#3f878f", kind="membrane", rough_min=0.12, rough_max=0.20, alpha=0.28, normal_strength=0.08),
+                       "Axoplasm (Cytosolic gel)", "#3f878f", amp=0.035, freq=6.0, seed=7.4,
                        extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.14) + Vector((0.0, 0.0, 0.04)))]})
 
-    # 6. Flared Organic Dendrites, True Mushroom Spines & Cleft-Matched Boutons
-    mat_dend = make_material("MatDendrites", "#9dc2a5", kind="membrane", rough_min=0.28, rough_max=0.44, normal_strength=0.18)
+    # 6. Multi-Order Rall-Tapered Dendrites (Color-Blended into Soma!) + Diverse Spines + Strictly External Boutons
+    mat_dend = make_material("MatDendrites", "#9ec4a6", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14)
     bm_dend = bmesh.new()
     bm_inputs = bmesh.new()
     spine_targets = []
+    dendrite_paths_export = []
     hero_dendrite_pin = None
     hero_bouton_pin = None
 
@@ -1065,545 +1373,655 @@ def build_neuron_cell():
         d = Vector(raw_dir).normalized()
         perp1 = Vector((-d.y, d.x, 0.22 * ((i % 3) - 1))).normalized()
         perp2 = d.cross(perp1).normalized()
-        r_outer = Vector((d.x * 0.58, d.y * 0.54, d.z * 0.52)) * soma_lump(d)
-        base = soma_c + r_outer * 0.945
-        p1 = base + d * (length * 0.32) + perp1 * (0.11 * (1 if i % 2 == 0 else -1)) + perp2 * (0.04 if i % 3 == 0 else -0.04)
-        p2 = base + d * (length * 0.66) - perp2 * 0.09 + perp1 * (0.05 * (-1 if i % 2 == 0 else 1))
+        r_outer = Vector((d.x * 0.60, d.y * 0.56, d.z * 0.54)) * soma_lump(d)
+        # Anchor cleanly onto outer soma wall (0.96 -> never pokes into cutaway interior!)
+        base = soma_c + r_outer * 0.96
+        p1 = base + d * (length * 0.30) + perp1 * (0.10 * (1 if i % 2 == 0 else -1)) + perp2 * (0.04 if i % 3 == 0 else -0.04)
+        p2 = base + d * (length * 0.64) - perp2 * 0.08 + perp1 * (0.05 * (-1 if i % 2 == 0 else 1))
         p3 = base + d * length + perp1 * 0.08 + perp2 * 0.06
-        trunk_pts = catmull_rom([base, p1, p2, p3], samples_per_seg=12)
-        bm_add_tube(bm_dend, trunk_pts,
-                    lambda t, r=r0, seed_i=i: (
-                        (r * (1.0 + 0.52 * ((1.0 - min(1.0, t * 4.2)) ** 2)) * (1.0 - 0.78 * t) + 0.011)
-                        * (1.0 + 0.08 * math.sin(t * 22.0 + seed_i))
-                    ),
-                    rings=16, cap_start=False)
+        trunk_pts = catmull_rom([base, p1, p2, p3], samples_per_seg=10)
+        # Export tip -> root curved path for exact Three.js centripetal ion streaming!
+        dendrite_paths_export.append([round(v, 4) for p in reversed(trunk_pts[::3]) for v in p])
+        # Smooth root-to-shaft color gradient (#d98c78 soma coral -> #9ec4a6 dendrite sage) + strict geodesic wave [0.02..0.24]!
+        bm_add_tube(
+            bm_dend, trunk_pts,
+            lambda t, r=r0, seed_i=i: (
+                (r * (1.0 + 0.58 * ((1.0 - min(1.0, t * 4.5)) ** 2.2)) * ((1.0 - 0.72 * t) ** 0.85) + 0.011)
+                * (1.0 + 0.06 * math.sin(t * 20.0 + seed_i))
+            ),
+            rings=14, cap_start=False,
+            color_fn=lambda t: _lerp_hex_srgb("#d98c78", "#9ec4a6", min(1.0, t / 0.24)),
+            wave_fn_t=lambda t: 0.24 - 0.21 * t  # strictly <= 0.24 (ZERO AIS bleed!)
+        )
         if i == 1:
-            hero_dendrite_pin = trunk_pts[len(trunk_pts) // 2] + Vector((0.0, 0.06, 0.07))
+            hero_dendrite_pin = trunk_pts[len(trunk_pts) // 2] + Vector((0.0, 0.05, 0.06))
 
-        for b_idx, (frac_b, sign) in enumerate(((0.40, -1.0), (0.54, 1.0))):
+        for b_idx, (frac_b, sign) in enumerate(((0.38, -1.0), (0.56, 1.0))):
             b_start = trunk_pts[int(len(trunk_pts) * frac_b)]
-            b_mid = b_start + (d * 0.26 + perp1 * (0.24 * sign) + perp2 * (0.08 * sign))
-            b_end = b_mid + (d * 0.28 + perp1 * (0.25 * sign) - perp2 * (0.06 * sign))
-            branch_pts = catmull_rom([b_start, b_mid, b_end], samples_per_seg=9)
+            b_mid = b_start + (d * 0.24 + perp1 * (0.24 * sign) + perp2 * (0.07 * sign))
+            b_end = b_mid + (d * 0.28 + perp1 * (0.24 * sign) - perp2 * (0.05 * sign))
+            branch_pts = catmull_rom([b_start, b_mid, b_end], samples_per_seg=8)
+            r_b = r0 * 0.52
             bm_add_tube(bm_dend, branch_pts,
-                        lambda t, r=r0 * 0.46: r * (1.0 + 0.35 * ((1.0 - min(1.0, t * 3.5)) ** 2)) * (1.0 - 0.76 * t) + 0.008,
-                        rings=12)
-            # Subtle tertiary twig on major dendrites
-            if i < 5 and b_idx == 1:
+                        lambda t, r=r_b: r * (1.0 + 0.34 * ((1.0 - min(1.0, t * 3.5)) ** 2)) * (1.0 - 0.74 * t) + 0.008,
+                        rings=10, hex_tint="#9ec4a6",
+                        wave_fn_t=lambda t, fb=frac_b: max(0.0, 0.24 - 0.21 * (fb + (1.0 - fb) * 0.75 * t)))
+            if i < 6 and b_idx == 1:
                 t_start = branch_pts[len(branch_pts) // 2]
-                t_end = t_start + d * 0.18 + perp1 * (0.16 * sign) + perp2 * 0.10
+                t_end = t_start + d * 0.20 + perp1 * (0.17 * sign) + perp2 * 0.09
                 bm_add_tube(bm_dend, catmull_rom([t_start, (t_start + t_end) * 0.5 + perp2 * 0.04, t_end], 5),
-                            lambda t: 0.024 * (1.0 - 0.68 * t) + 0.006, rings=9)
+                            lambda t: 0.022 * (1.0 - 0.66 * t) + 0.006, rings=8, hex_tint="#a6ccb0",
+                            wave_fn_t=lambda t: max(0.0, 0.08 - 0.07 * t))
 
-            for st in (0.44, 0.78):
+            # Diverse dendritic spines (mushroom, thin, stubby) organically oriented
+            for si, st in enumerate((0.28, 0.54, 0.80)):
                 sp_base = branch_pts[min(len(branch_pts) - 1, int(st * (len(branch_pts) - 1)))]
-                sp_dir = (perp1 * sign * 0.76 + Vector((0.0, 0.0, spine_z))).normalized()
-                sp_neck = sp_base + sp_dir * 0.048
-                sp_head = sp_base + sp_dir * 0.074
-                # Pinched spine neck + expanded cupped mushroom PSD head
-                bm_add_tube(bm_dend, [sp_base, sp_neck, sp_head],
-                            lambda u: 0.006 + 0.015 * max(0.0, (u - 0.42) / 0.58) ** 1.4, rings=10)
-                bm_add_ellipsoid(bm_dend, sp_head, (0.026, 0.025, 0.018), u_segs=14, v_segs=10, hex_tint="#c7ebd0")
-                if st > 0.7 and make_input and sign > 0:
-                    spine_targets.append((sp_head, sp_dir))
+                spin_a = i * 1.3 + b_idx * 2.1 + si * 1.9
+                sp_dir = (perp1 * sign * 0.70 + perp2 * (0.38 * math.cos(spin_a)) + Vector((0.0, 0.0, spine_z))).normalized()
+                sp_w = max(0.0, 0.24 - 0.21 * (frac_b + 0.35 * st))
+                spine_kind = (i + si) % 3
+                if spine_kind == 0:  # Mushroom spine
+                    sp_neck = sp_base + sp_dir * 0.046
+                    sp_head = sp_base + sp_dir * 0.072
+                    bm_add_tube(bm_dend, [sp_base, sp_neck, sp_head],
+                                lambda u: 0.0055 + 0.015 * max(0.0, (u - 0.42) / 0.58) ** 1.4, rings=8,
+                                hex_tint="#a9cfb3", wave_fn_t=lambda u, sw=sp_w: sw)
+                    bm_add_ellipsoid(bm_dend, sp_head, (0.025, 0.024, 0.019), u_segs=12, v_segs=8, hex_tint="#c7ebd0", wave_u=sp_w)
+                    if st > 0.7 and make_input and sign > 0:
+                        spine_targets.append((sp_head, sp_dir))
+                elif spine_kind == 1:  # Thin spine
+                    sp_head = sp_base + sp_dir * 0.062
+                    bm_add_tube(bm_dend, [sp_base, sp_base + sp_dir * 0.036, sp_head],
+                                lambda u: 0.005 + 0.008 * u, rings=7, hex_tint="#aed4b8", wave_fn_t=lambda u, sw=sp_w: sw)
+                    bm_add_sphere(bm_dend, sp_head, 0.014, segs=10, rings=7, hex_tint="#ccefd4", wave_u=sp_w)
+                else:  # Stubby spine
+                    sp_head = sp_base + sp_dir * 0.036
+                    bm_add_tube(bm_dend, [sp_base, sp_head], lambda u: 0.015 * (1.0 - 0.2 * u), rings=8,
+                                hex_tint="#bce0c5", wave_fn_t=lambda u, sw=sp_w: sw)
 
-        tip_start = trunk_pts[-6]
-        t_end = trunk_pts[-1] + (d * 0.24 + perp2 * 0.14)
-        bm_add_tube(bm_dend, catmull_rom([tip_start, (tip_start + t_end) * 0.5 + perp1 * 0.04, t_end], 6),
-                    lambda t: 0.024 * (1.0 - 0.70 * t) + 0.007, rings=10)
+        tip_start = trunk_pts[-5]
+        t_end = trunk_pts[-1] + (d * 0.24 + perp2 * 0.13)
+        bm_add_tube(bm_dend, catmull_rom([tip_start, (tip_start + t_end) * 0.5 + perp1 * 0.04, t_end], 5),
+                    lambda t: 0.022 * (1.0 - 0.68 * t) + 0.006, rings=8, hex_tint="#a6ccb0",
+                    wave_fn_t=lambda t: max(0.0, 0.04 - 0.04 * t))
 
+    # Upstream excitatory boutons cleanly apposed to mushroom spines (with visible ~0.024 cleft)
     for idx, (sp_head, sp_dir) in enumerate(spine_targets):
-        bouton_c = sp_head + sp_dir * 0.056  # Leaves visible ~0.025 synaptic cleft gap
-        bm_add_ellipsoid(bm_inputs, bouton_c, (0.044, 0.038, 0.038), u_segs=18, v_segs=12)
+        bouton_c = sp_head + sp_dir * 0.056
+        bm_add_ellipsoid(bm_inputs, bouton_c, (0.046, 0.039, 0.039), u_segs=16, v_segs=10, hex_tint="#f5a55d")
         pre_pts = catmull_rom([bouton_c + sp_dir * 0.024,
                                bouton_c + sp_dir * 0.18 + Vector((-0.12, 0.14, 0.02)),
-                               bouton_c + sp_dir * 0.44 + Vector((-0.26, 0.26, -0.04))], 7)
-        bm_add_tube(bm_inputs, pre_pts, lambda t: 0.015 * (1.0 + 0.35 * (1.0 - t) ** 2), rings=10)
+                               bouton_c + sp_dir * 0.44 + Vector((-0.26, 0.24, -0.04))], 6)
+        bm_add_tube(bm_inputs, pre_pts, lambda t: 0.015 * (1.0 + 0.35 * (1.0 - t) ** 2), rings=9, hex_tint="#f09a4f")
         if idx == 0:
             hero_bouton_pin = bouton_c
 
-    inh_target = soma_c + Vector((-0.02, 0.56, -0.18))
-    bm_add_ellipsoid(bm_inputs, inh_target, (0.048, 0.040, 0.040), u_segs=16, v_segs=12, hex_tint="#7fa4f5")
-    bm_add_tube(bm_inputs, catmull_rom([inh_target, inh_target + Vector((-0.06, 0.24, -0.10)),
-                                        inh_target + Vector((-0.20, 0.50, -0.14))], 6), 0.016, rings=10, hex_tint="#7fa4f5")
+    # Two perisomatic inhibitory GABAergic boutons seated STRICTLY OUTSIDE the soma wall (r_outer + 0.065 clearance!)
+    for inh_dir_raw, tail_off in (((-0.06, 0.96, -0.26), Vector((-0.14, 0.46, -0.14))),
+                                  ((-0.10, -0.95, -0.28), Vector((-0.16, -0.44, -0.14)))):
+        id_v = Vector(inh_dir_raw).normalized()
+        surf_pt = soma_c + Vector((id_v.x * 0.60, id_v.y * 0.56, id_v.z * 0.54)) * soma_lump(id_v)
+        inh_pos = surf_pt + id_v * 0.068  # Leaves a clean synaptic cleft outside soma — ZERO soma wall penetration!
+        bm_add_ellipsoid(bm_inputs, inh_pos, (0.044, 0.038, 0.038), u_segs=14, v_segs=10, hex_tint="#749cf5")
+        bm_add_tube(bm_inputs, catmull_rom([inh_pos + id_v * 0.025, inh_pos + tail_off * 0.5, inh_pos + tail_off], 5),
+                    0.014, rings=8, hex_tint="#648de8")
 
-    create_mesh_object("Dendrites", bm_dend, mat_dend, "Dendrites & spines", "#9dc2a5",
-                       amp=0.07, freq=8.0, seed=8.2, wave_fn=cell_wave_coord,
-                       extras={"dendrite_path": [round(v, 4) for p in [soma_c + Vector((-1.4, 0.6, -0.2)), soma_c + Vector((-0.6, 0.22, -0.1)), soma_c] for v in p],
+    create_mesh_object("Dendrites", bm_dend, mat_dend, "Dendrites & spines", "#9ec4a6",
+                       amp=0.055, freq=8.0, seed=8.2,
+                       extras={"dendrite_paths": dendrite_paths_export,
                                "pin_anchor": [round(v, 4) for v in (hero_dendrite_pin or soma_c + Vector((-1.3, 0.65, 0.0)))]})
     create_mesh_object("Upstream_presynaptic_inputs", bm_inputs,
-                       make_material("MatUpstreamInputs", "#f5a55d", kind="membrane", rough_min=0.26, rough_max=0.42, normal_strength=0.16),
-                       "Upstream presynaptic terminals", "#f5a55d", amp=0.07, freq=8.0, seed=9.1,
+                       make_material("MatUpstreamInputs", "#f5a55d", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
+                       "Upstream presynaptic terminals", "#f5a55d", amp=0.05, freq=8.0, seed=9.1,
                        extras={"pin_anchor": [round(v, 4) for v in (hero_bouton_pin or soma_c + Vector((-1.4, 0.75, 0.1)))]})
 
-    # 7. Seamless Color-Blended Double-Walled Hillock & AIS
-    mat_hill = make_material("MatHillock", "#d9926b", kind="membrane", rough_min=0.28, rough_max=0.44, normal_strength=0.16)
+    # 7. Seamless Color-Blended Double-Walled Hillock & AIS (overlaps Soma rim cleanly by 0.016 -> zero shadow hairline!)
+    mat_hill = make_material("MatHillock", "#df9a72", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14)
     bm = bmesh.new()
-    h_xs = [-1.84 + 0.50 * (k / 18.0) for k in range(19)]
+    h_xs = [-1.856 + 0.516 * (k / 18.0) for k in range(19)]
     bm_add_cutaway_tube_shell(bm, [axon_center(x) for x in h_xs],
-                              outer_radii=lambda t: axon_radius(-1.84 + 0.50 * t),
-                              inner_radii=lambda t: max(0.056, axon_radius(-1.84 + 0.50 * t) - (0.040 - 0.018 * t)),
-                              rings=28, arc=1.42 * math.pi, cap_start=False, cap_end=False,
-                              hex_outer="#da8d70", hex_inner="#b86d57")
-    create_mesh_object("Axon_hillock", bm, mat_hill, "Axon hillock", "#da8d70",
-                       amp=0.06, freq=8.0, seed=10.1, wave_fn=cell_wave_coord,
-                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(-1.60) + Vector((0.0, 0.15, 0.08)))]})
+                              outer_radii=lambda t: axon_radius(-1.856 + 0.516 * t),
+                              inner_radii=lambda t: max(0.056, axon_radius(-1.856 + 0.516 * t) - (0.042 - 0.020 * t)),
+                              rings=28, arc=cut_arc, ang_center=cut_ang_c, cap_start=False, cap_end=False,
+                              color_fn_outer=lambda t: _lerp_hex_srgb("#d98c78", "#ebb46a", t),
+                              color_fn_inner=lambda t: _lerp_hex_srgb("#b86f5e", "#c9924d", t),
+                              wave_fn_t=lambda t: axon_wave_u(-1.856 + 0.516 * t))
+    create_mesh_object("Axon_hillock", bm, mat_hill, "Axon hillock", "#df9a72",
+                       amp=0.05, freq=8.0, seed=10.1,
+                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(-1.60) + Vector((0.0, 0.16, 0.05)))]})
 
-    mat_ais = make_material("MatAIS", "#ebb267", kind="membrane", rough_min=0.26, rough_max=0.42, normal_strength=0.16)
+    mat_ais = make_material("MatAIS", "#ebb46a", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14)
     bm = bmesh.new()
     ais_xs = [-1.34 + 0.40 * (k / 14.0) for k in range(15)]
     bm_add_cutaway_tube_shell(bm, [axon_center(x) for x in ais_xs],
                               outer_radii=lambda t: axon_radius(-1.34 + 0.40 * t),
-                              inner_radii=lambda t: max(0.050, axon_radius(-1.34 + 0.40 * t) - 0.020),
-                              rings=24, arc=1.42 * math.pi, cap_start=False, cap_end=False,
-                              hex_outer="#ebb267", hex_inner="#c48e4b")
-    create_mesh_object("Axon_initial_segment", bm, mat_ais, "Axon initial segment (AIS)", "#ebb267",
-                       amp=0.06, freq=12.0, seed=11.0, wave_fn=cell_wave_coord,
-                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(-1.14) + Vector((0.0, 0.09, 0.06)))]})
+                              inner_radii=lambda t: max(0.052, axon_radius(-1.34 + 0.40 * t) - 0.022),
+                              rings=24, arc=cut_arc, ang_center=cut_ang_c, cap_start=False, cap_end=False,
+                              color_fn_outer=lambda t: _lerp_hex_srgb("#ebb46a", "#e3c27e", t),
+                              color_fn_inner=lambda t: _lerp_hex_srgb("#c9924d", "#bf9f5e", t),
+                              wave_fn_t=lambda t: axon_wave_u(-1.34 + 0.40 * t))
+    create_mesh_object("Axon_initial_segment", bm, mat_ais, "Axon initial segment (AIS)", "#ebb46a",
+                       amp=0.05, freq=12.0, seed=11.0,
+                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(-1.14) + Vector((0.0, 0.09, 0.05)))]})
 
-    mat_ch_ais = make_material("MatChannelsAIS", "#ffd06b", kind="protein", rough_min=0.22, rough_max=0.36, metallic=0.08, normal_strength=0.24)
+    # Lean, crisp AIS Nav channel clusters (embedded along the solid cutaway wall!)
+    mat_ch_ais = make_material("MatChannelsAIS", "#ffd470", kind="protein", rough_min=0.28, rough_max=0.42, metallic=0.04, normal_strength=0.20)
     bm = bmesh.new()
-    for k in range(18):
-        x = -1.30 + 0.32 * ((k % 6) / 5.0)
-        ang = math.radians(105) + math.radians(150) * (k / 17.0)
+    for k in range(14):
+        x = -1.30 + 0.32 * ((k % 7) / 6.0)
+        ang = math.radians(110) + math.radians(140) * (k / 13.0)
         c = axon_center(x)
         r = axon_radius(x)
-        axis = Vector((0.0, math.sin(ang), math.cos(ang)))
-        bm_add_ring_protein(bm, c + axis * r, axis, 0.019, 0.006, 0.026, subunits=4, bulge=0.14)
+        axis = Vector((0.0, -math.sin(ang), math.cos(ang)))
+        bm_add_ring_protein(bm, c + axis * r, axis, 0.018, 0.006, 0.024, subunits=4, bulge=0.14, hex_tint="#ffd470", rings=6)
     create_mesh_object("Initial_segment_Na_channels", bm, mat_ch_ais,
-                       "Voltage-gated Na+ channel cluster (AIS)", "#ffd06b", amp=0.04, freq=15.0, seed=11.5,
-                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(-1.12) + Vector((0.0, -0.09, 0.04)))]})
+                       "Voltage-gated Na+ channel cluster (AIS)", "#ffd470", amp=0.04, freq=15.0, seed=11.5,
+                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(-1.12) + Vector((0.0, -0.09, 0.02)))]})
 
     # 8. Axolemma
-    mat_axon = make_material("MatAxon", "#e0be7a", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.16)
+    mat_axon = make_material("MatAxon", "#e3c27e", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14)
     bm = bmesh.new()
-    for x0, x1, is_cut in [(-0.94, -0.02, False), (-0.02, 0.68, True), (0.68, 2.66, False)]:
-        xs = [x0 + (x1 - x0) * (k / 20.0) for k in range(21)]
+    for x0, x1, is_cut in [(-0.94, -0.02, False), (-0.02, 0.68, True), (0.68, 2.64, False)]:
+        xs = [x0 + (x1 - x0) * (k / 18.0) for k in range(19)]
         pts = [axon_center(x) for x in xs]
         if is_cut:
             bm_add_cutaway_tube_shell(bm, pts,
                                       outer_radii=lambda t, a=x0, b=x1: axon_radius(a + (b - a) * t),
                                       inner_radii=lambda t, a=x0, b=x1: axon_radius(a + (b - a) * t) - 0.018,
-                                      rings=20, arc=1.38 * math.pi, cap_start=True, cap_end=True)
+                                      rings=20, arc=1.38 * math.pi, ang_center=cut_ang_c, cap_start=True, cap_end=True,
+                                      hex_outer="#e3c27e", hex_inner="#bf9f5e",
+                                      wave_fn_t=lambda t, a=x0, b=x1: axon_wave_u(a + (b - a) * t))
         else:
             bm_add_tube(bm, pts, lambda t, a=x0, b=x1: axon_radius(a + (b - a) * t),
-                        rings=20, cap_start=False, cap_end=False)
-    axon_spine = [axon_center(-1.82 + 4.48 * (k / 68.0)) for k in range(69)]
-    create_mesh_object("Axon_axolemma", bm, mat_axon, "Axon (Axolemma)", "#e0be7a",
-                       amp=0.06, freq=9.0, seed=12.0, wave_fn=cell_wave_coord,
+                        rings=18, cap_start=False, cap_end=False, hex_tint="#e3c27e",
+                        wave_fn_t=lambda t, a=x0, b=x1: axon_wave_u(a + (b - a) * t))
+    axon_spine = [axon_center(-1.84 + 4.48 * (k / 68.0)) for k in range(69)]
+    create_mesh_object("Axon_axolemma", bm, mat_axon, "Axon (Axolemma)", "#e3c27e",
+                       amp=0.05, freq=9.0, seed=12.0,
                        extras={"axon_path": [round(v, 4) for p in axon_spine for v in p],
-                               "pin_anchor": [round(v, 4) for v in (axon_center(0.42) + Vector((0.0, 0.08, 0.05)))]})
+                               "pin_anchor": [round(v, 4) for v in (axon_center(0.42) + Vector((0.0, 0.08, 0.02)))]})
 
-    # 9. True Spiral Myelin Lamellae + Paranodal Terminal Loops + Integrated Schwann Cytoplasmic Collar
+    # 9. TRUE Archimedean Spiral Myelin Lamellae + Correctly-Oriented Back Paranodal Loops + Continuous Schwann Collar
     internodes = [(-0.90, -0.14), (-0.02, 0.68), (0.80, 1.54), (1.66, 2.42)]
-    mat_myelin = make_material("MatMyelin", "#8bc4d6", kind="myelin", rough_min=0.20, rough_max=0.34, normal_strength=0.24)
+    mat_myelin = make_material("MatMyelin", "#8ec8db", kind="myelin", rough_min=0.18, rough_max=0.30, normal_strength=0.16)
     bm_mye = bmesh.new()
     bm_schw = bmesh.new()
     uv_mye = _uv_layer(bm_mye)
     col_mye = _col_layer(bm_mye)
-    rgba_mye_a = (*hex_to_linear("#8bc4d6"), 1.0)
-    rgba_mye_b = (*hex_to_linear("#abdced"), 1.0)
-    rgba_paranode = (*hex_to_linear("#73b8b0"), 1.0)
+    c_mye_o = _srgb_rgba("#8ec8db")
+    c_mye_i = _srgb_rgba("#b5e2f0")
+    c_para = _srgb_rgba("#76bfb6")
 
     for idx, (a, b) in enumerate(internodes):
         is_cut = (idx == 1)
-        mid_x = (a + b) * 0.5
-        mid_c = axon_center(mid_x)
         if is_cut:
-            # Cutaway Archimedean spiral sheet (4 continuous turns + cytoplasm-filled paranodal loops at ends)
-            uv_s = uv_mye
-            col_s = col_mye
-            turns = 4.0
-            rad_steps = 44
-            x_steps = 22
-            for layer in range(4):
-                la = a + (3 - layer) * 0.015
-                lb = b - (3 - layer) * 0.015
+            # Genuine continuous Archimedean spiral (4.5 wraps), cleanly sectioned on the +Z front cutaway!
+            # Each wrap covers the back arc [cut_ang_c - 0.67*pi .. cut_ang_c + 0.67*pi] with monotonically increasing radius!
+            n_wraps = 4
+            x_steps = 18
+            for layer in range(n_wraps):
+                la = a + (n_wraps - 1 - layer) * 0.016
+                lb = b - (n_wraps - 1 - layer) * 0.016
                 xs = [la + (lb - la) * (k / x_steps) for k in range(x_steps + 1)]
                 pts = [axon_center(x) for x in xs]
-                r_base = lambda t, x0=la, x1=lb, l=layer: axon_radius(x0 + (x1 - x0) * t) + 0.012 + l * 0.018 * (0.20 + 0.80 * math.sin(math.pi * t) ** 0.34)
-                r_out = lambda t, rb=r_base: rb(t) + 0.011
-                bm_add_cutaway_tube_shell(bm_mye, pts, outer_radii=r_out, inner_radii=r_base,
-                                          rings=22, arc=1.34 * math.pi, cap_start=True, cap_end=True,
-                                          hex_outer="#8bc4d6" if layer % 2 == 0 else "#addded",
-                                          hex_inner="#73b8b0")
-                # Paranodal cytoplasm-swollen terminal loops cradling the axolemma at each step end!
+                # True spiral radius ramps continuously with angle s across each wrap!
+                rings_s = 22
+                arc_s = 1.34 * math.pi
+                out_r, in_r = [], []
+                for j, x in enumerate(xs):
+                    t = j / x_steps
+                    c = pts[j]
+                    ax_r = axon_radius(x)
+                    taper = 0.25 + 0.75 * (math.sin(math.pi * t) ** 0.30)
+                    orow, irow = [], []
+                    for s in range(rings_s + 1):
+                        sf = s / rings_s
+                        ang = cut_ang_c - arc_s * 0.5 + arc_s * sf
+                        # Spiral growth across wrap + layer
+                        r_in = ax_r + 0.012 + (layer + sf * 0.65) * 0.0185 * taper
+                        r_out = r_in + 0.0105
+                        # Match exact cutaway frame (rad=+Z, perp=-Y => dir_r = (0, -sin(ang), cos(ang)))
+                        dir_r = Vector((0.0, -math.sin(ang), math.cos(ang)))
+                        orow.append(bm_mye.verts.new(B(c + dir_r * r_out)))
+                        irow.append(bm_mye.verts.new(B(c + dir_r * r_in)))
+                    out_r.append(orow)
+                    in_r.append(irow)
+                co_l = c_mye_o if layer % 2 == 0 else c_mye_i
+                for j in range(x_steps):
+                    v0, v1 = j / x_steps, (j + 1) / x_steps
+                    for s in range(rings_s):
+                        u0, u1 = s / rings_s, (s + 1) / rings_s
+                        _new_uv_face(bm_mye, uv_mye, (out_r[j][s], out_r[j][s + 1], out_r[j + 1][s + 1], out_r[j + 1][s]),
+                                     ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), co_l, col_mye)
+                        _new_uv_face(bm_mye, uv_mye, (in_r[j][s], in_r[j + 1][s], in_r[j + 1][s + 1], in_r[j][s + 1]),
+                                     ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), c_para, col_mye)
+                    _new_uv_face(bm_mye, uv_mye, (out_r[j][0], out_r[j + 1][0], in_r[j + 1][0], in_r[j][0]),
+                                 ((0, v0), (0, v1), (0.2, v1), (0.2, v0)), co_l, col_mye)
+                    _new_uv_face(bm_mye, uv_mye, (out_r[j][-1], in_r[j][-1], in_r[j + 1][-1], out_r[j + 1][-1]),
+                                 ((0, v0), (0.2, v0), (0.2, v1), (0, v1)), co_l, col_mye)
+                for s in range(rings_s):
+                    _new_uv_face(bm_mye, uv_mye, (out_r[0][s], in_r[0][s], in_r[0][s + 1], out_r[0][s + 1]), ((0, 0), (0, 0.2), (1, 0.2), (1, 0)), c_para, col_mye)
+                    _new_uv_face(bm_mye, uv_mye, (out_r[-1][s], out_r[-1][s + 1], in_r[-1][s + 1], in_r[-1][s]), ((0, 0), (1, 0), (1, 0.2), (0, 0.2)), c_para, col_mye)
+
+                # CORRECTLY-ORIENTED Paranodal cytoplasmic terminal loops along the BACK cutaway arc (ZERO front blockage!)
                 for x_loop in (la + 0.008, lb - 0.008):
                     lc = axon_center(x_loop)
-                    lr = axon_radius(x_loop) + 0.014 + layer * 0.012
-                    ring_pts = [lc + Vector((0.0, lr * math.cos(th), lr * math.sin(th)))
-                                for th in [math.pi * (0.35 + 1.30 * (q / 14.0)) for q in range(15)]]
-                    bm_add_tube(bm_mye, ring_pts, 0.010, rings=7, hex_tint="#73b8b0")
+                    lr = axon_radius(x_loop) + 0.015 + layer * 0.014
+                    ring_pts = []
+                    for q in range(15):
+                        ang = cut_ang_c - arc_s * 0.5 + arc_s * (q / 14.0)
+                        dir_r = Vector((0.0, -math.sin(ang), math.cos(ang)))
+                        ring_pts.append(lc + dir_r * lr)
+                    bm_add_tube(bm_mye, ring_pts, 0.0095, rings=7, hex_tint="#76bfb6")
         else:
             xs = [a + (b - a) * (k / 24.0) for k in range(25)]
             pts = [axon_center(x) for x in xs]
             bm_add_tube(bm_mye, pts,
-                        lambda t, x0=a, x1=b: (axon_radius(x0 + (x1 - x0) * t) + 0.094 * (0.14 + 0.86 * math.sin(math.pi * t) ** 0.42)) * (1.0 + 0.03 * math.sin(t * 14.0)),
-                        rings=26, arc=2 * math.pi, cap_start=True, cap_end=True, hex_tint="#8bc4d6")
-            # Stepped paranodal terminal loops & delicate Schmidt-Lanterman incisures on intact sheaths
-            for x_p in (a + 0.025, b - 0.025):
-                bm_add_torus(bm_mye, axon_center(x_p), (1, 0, 0), axon_radius(x_p) + 0.034, 0.011, maj_segs=18, min_segs=6, hex_tint="#78bdb5")
+                        lambda t, x0=a, x1=b: (axon_radius(x0 + (x1 - x0) * t) + 0.092 * (0.14 + 0.86 * (math.sin(math.pi * t) ** 0.42))) * (1.0 + 0.018 * math.sin(t * 10.0)),
+                        rings=24, arc=2 * math.pi, cap_start=True, cap_end=True, hex_tint="#8ec8db")
+            # Subtle paranodal ridges & Schmidt-Lanterman incisures on intact sheaths
+            for x_p in (a + 0.024, b - 0.024):
+                bm_add_torus(bm_mye, axon_center(x_p), (1, 0, 0), axon_radius(x_p) + 0.036, 0.009, maj_segs=18, min_segs=6, hex_tint="#76bfb6")
 
-        # Sculpted Schwann outer cytoplasm ridge housing an integrated elongated nucleus (no floating disc!)
-        ridge_xs = [a + 0.05 + (b - a - 0.10) * (k / 18.0) for k in range(19)]
-        ridge_pts = []
-        for k, rx in enumerate(ridge_xs):
-            t_r = k / 18.0
-            c = axon_center(rx)
-            bulge = 0.038 * math.exp(-((t_r - 0.5) ** 2) / 0.045)
-            th_r = 0.20 if not is_cut else 2.25
-            base_r = axon_radius(rx) + (0.092 if not is_cut else 0.088) + bulge
-            ridge_pts.append(c + Vector((0.0, base_r * math.cos(th_r), base_r * math.sin(th_r))))
-        bm_add_tube(bm_schw, ridge_pts, lambda t: 0.018 + 0.024 * math.exp(-((t - 0.5) ** 2) / 0.04),
-                    rings=10, hex_tint="#5aa194")
-        nuc_pos = ridge_pts[len(ridge_pts) // 2]
-        bm_add_ellipsoid(bm_schw, nuc_pos, (0.110, 0.030, 0.036), u_segs=18, v_segs=12, noise_amp=0.05, seed=idx + 1.0, hex_tint="#4a8a7e")
+        # Continuous tapered Schwann cell outer cytoplasmic collar (neurilemma) + nestled oval nucleus (ZERO z-fighting!)
+        s_xs = [a + 0.05 + (b - a - 0.10) * (k / 20.0) for k in range(21)]
+        s_pts = [axon_center(x) for x in s_xs]
+        if is_cut:
+            # Upper abaxonal Schwann cytoplasmic collar matching the cutaway internode + nestled oval nucleus INSIDE the bulge!
+            bm_add_cutaway_tube_shell(
+                bm_schw, s_pts,
+                outer_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.098 + 0.032 * math.exp(-((t - 0.5) ** 2) / 0.055),
+                inner_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.090,
+                rings=12, arc=0.58 * math.pi, ang_center=math.pi + 0.36 * math.pi, cap_start=True, cap_end=True,
+                hex_outer="#6cbda8", hex_inner="#56a392"
+            )
+            # In cutaway frame (rad=+Z, perp=-Y), ang = 1.36*pi => dir_r = (0, +0.905, -0.425) -> upper-back (+Y, -Z)!
+            nuc_c_s = axon_center(0.5 * (a + b)) + Vector((0.0, 0.180, -0.072))
+            bm_add_ellipsoid(bm_schw, nuc_c_s, (0.102, 0.028, 0.036), u_segs=16, v_segs=10, rot_euler=(-0.38, 0.0, 0.0), hex_tint="#4b8f80")
+        else:
+            # Cleanly elevated outer cytoplasmic saddle hugging intact internodes (strictly outside myelin radius -> zero z-fight!)
+            bm_add_cutaway_tube_shell(
+                bm_schw, s_pts,
+                outer_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.094 * (0.16 + 0.84 * (math.sin(math.pi * t) ** 0.42)) + 0.011 + 0.028 * math.exp(-((t - 0.5) ** 2) / 0.055),
+                inner_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.094 * (0.16 + 0.84 * (math.sin(math.pi * t) ** 0.42)) + 0.003,
+                rings=14, arc=0.72 * math.pi, ang_center=-0.5 * math.pi, cap_start=True, cap_end=True,
+                hex_outer="#6cbda8", hex_inner="#56a392"
+            )
+            nuc_c_s = axon_center(0.5 * (a + b)) + Vector((0.0, 0.182, 0.008))
+            bm_add_ellipsoid(bm_schw, nuc_c_s, (0.104, 0.028, 0.038), u_segs=16, v_segs=10, hex_tint="#4b8f80")
 
-    create_mesh_object("Myelin_sheath", bm_mye, mat_myelin, "Myelin sheath (Lamellae)", "#8bc4d6",
-                       amp=0.05, freq=10.0, seed=13.0,
-                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.28) + Vector((0.0, -0.14, 0.09)))]})
+    create_mesh_object("Myelin_sheath", bm_mye, mat_myelin, "Myelin sheath (Lamellae)", "#8ec8db",
+                       amp=0.04, freq=10.0, seed=13.0,
+                       extras={"internode2_x": [-0.02, 0.68],
+                               "pin_anchor": [round(v, 4) for v in (axon_center(0.28) + Vector((0.0, -0.14, 0.06)))]})
     create_mesh_object("Schwann_cells", bm_schw,
-                       make_material("MatSchwann", "#6db8a8", kind="membrane", rough_min=0.26, rough_max=0.42, normal_strength=0.16),
-                       "Schwann cells & nuclei", "#6db8a8", amp=0.05, freq=9.0, seed=14.0,
-                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.33) + Vector((0.0, -0.12, 0.14)))]})
+                       make_material("MatSchwann", "#6cbda8", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
+                       "Schwann cells & nuclei", "#6cbda8", amp=0.04, freq=9.0, seed=14.0,
+                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.33) + Vector((0.0, 0.19, -0.04)))]})
 
-    # 10. Nodes of Ranvier, Nodal Nav Channels & Juxtaparanodal Kv Channels
+    # 10. Nodes of Ranvier, Lean Nodal Nav & Clearly-Visible Juxtaparanodal Kv (export exact node_wave_u!)
     nodes_intervals = [(-0.14, -0.02), (0.68, 0.80), (1.54, 1.66)]
-    mat_node = make_material("MatNodes", "#f2b85e", kind="membrane", rough_min=0.24, rough_max=0.38, normal_strength=0.16)
+    mat_node = make_material("MatNodes", "#f5be64", kind="membrane", rough_min=0.24, rough_max=0.38, normal_strength=0.14)
     bm_nodes = bmesh.new()
     bm_nch = bmesh.new()
     bm_jkv = bmesh.new()
     node_centers = []
+    node_wave_u = []
     for n_idx, (a, b) in enumerate(nodes_intervals):
         xs = [a + (b - a) * (k / 10.0) for k in range(11)]
         pts = [axon_center(x) for x in xs]
-        bm_add_tube(bm_nodes, pts, lambda t, x0=a, x1=b: axon_radius(x0 + (x1 - x0) * t) + 0.009,
-                    rings=20, cap_start=False, cap_end=False)
+        bm_add_tube(bm_nodes, pts, lambda t, x0=a, x1=b: axon_radius(x0 + (x1 - x0) * t) + 0.008,
+                    rings=18, cap_start=False, cap_end=False, hex_tint="#f5be64",
+                    wave_fn_t=lambda t, x0=a, x1=b: axon_wave_u(x0 + (x1 - x0) * t))
         mid_x = (a + b) * 0.5
         nc = axon_center(mid_x)
         node_centers.append(nc)
-        r = axon_radius(mid_x) + 0.009
-        for k in range(10):
-            ang = 2 * math.pi * k / 10.0
+        node_wave_u.append(round(axon_wave_u(mid_x), 4))
+        r = axon_radius(mid_x) + 0.008
+        for k in range(8):
+            ang = 2 * math.pi * k / 8.0
             axis = Vector((0.0, math.cos(ang), math.sin(ang)))
-            bm_add_ring_protein(bm_nch, nc + axis * r, axis, 0.020, 0.006, 0.026, subunits=4, bulge=0.14)
-        for jx in (a - 0.03, b + 0.03):
+            bm_add_ring_protein(bm_nch, nc + axis * r, axis, 0.019, 0.006, 0.024, subunits=4, bulge=0.14, hex_tint="#ffd97a", rings=6)
+        # Juxtaparanodal Kv channels prominently visible inside cutaway Internode 2 margins (x=0.03 and x=0.63) + flank of other nodes
+        juxta_xs = [0.035, 0.625] if n_idx == 1 else ([b + 0.035] if n_idx == 0 else [a - 0.035])
+        for jx in juxta_xs:
             jc = axon_center(jx)
-            jr = axon_radius(jx) + 0.010
-            for k in range(8):
-                ang = 2 * math.pi * (k + 0.5) / 8.0
-                if abs(jx - 0.65) < 0.05 and abs(math.sin(ang)) > 0.35 and math.cos(ang) > 0.2:
-                    continue
-                axis = Vector((0.0, math.cos(ang), math.sin(ang)))
-                bm_add_ring_protein(bm_jkv, jc + axis * jr, axis, 0.017, 0.005, 0.022, subunits=4, bulge=0.14)
+            jr = axon_radius(jx) + 0.009
+            for k in range(7):
+                ang = math.radians(105) + math.radians(150) * (k / 6.0)
+                axis = Vector((0.0, -math.sin(ang), math.cos(ang)))
+                bm_add_ring_protein(bm_jkv, jc + axis * jr, axis, 0.017, 0.005, 0.022, subunits=4, bulge=0.14, hex_tint="#42c8ed", rings=6)
 
-    create_mesh_object("Nodes_of_Ranvier", bm_nodes, mat_node, "Nodes of Ranvier", "#f2b85e",
-                       amp=0.05, freq=12.0, seed=15.0, wave_fn=cell_wave_coord,
+    create_mesh_object("Nodes_of_Ranvier", bm_nodes, mat_node, "Nodes of Ranvier", "#f5be64",
+                       amp=0.04, freq=12.0, seed=15.0,
                        extras={"node_centers": [round(v, 4) for p in node_centers for v in p],
-                               "pin_anchor": [round(v, 4) for v in (node_centers[1] + Vector((0.0, 0.08, 0.04)))]})
+                               "node_wave_u": node_wave_u,
+                               "pin_anchor": [round(v, 4) for v in (node_centers[1] + Vector((0.0, 0.08, 0.03)))]})
     create_mesh_object("Nodal_ion_channels", bm_nch,
-                       make_material("MatNodeChannels", "#ffd878", kind="protein", rough_min=0.20, rough_max=0.34, metallic=0.08, normal_strength=0.24),
-                       "Nodal voltage-gated Na+ channels", "#ffd878", amp=0.04, freq=14.0, seed=15.5,
-                       extras={"pin_anchor": [round(v, 4) for v in (node_centers[1] + Vector((0.0, -0.09, 0.04)))]})
+                       make_material("MatNodeChannels", "#ffd97a", kind="protein", rough_min=0.26, rough_max=0.40, metallic=0.04, normal_strength=0.20),
+                       "Nodal voltage-gated Na+ channels", "#ffd97a", amp=0.04, freq=14.0, seed=15.5,
+                       extras={"pin_anchor": [round(v, 4) for v in (node_centers[1] + Vector((0.0, -0.09, 0.03)))]})
     create_mesh_object("Juxtaparanodal_K_channels", bm_jkv,
-                       make_material("MatJuxtaKv", "#3ab7db", kind="protein", rough_min=0.20, rough_max=0.34, metallic=0.08, normal_strength=0.24),
-                       "Juxtaparanodal Kv channels", "#3ab7db", amp=0.04, freq=14.0, seed=15.8,
-                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.83) + Vector((0.0, 0.09, 0.04)))]})
+                       make_material("MatJuxtaKv", "#42c8ed", kind="protein", rough_min=0.26, rough_max=0.40, metallic=0.04, normal_strength=0.20),
+                       "Juxtaparanodal Kv channels", "#42c8ed", amp=0.04, freq=14.0, seed=15.8,
+                       extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.625) + Vector((0.0, 0.09, -0.02)))]})
 
-    # 11. Organic Branched Telodendria + En Passant Varicosities + Cutaway Hero Bouton
-    mat_term = make_material("MatTerminals", "#cc8e77", kind="membrane", rough_min=0.26, rough_max=0.42, normal_strength=0.16)
+    # 11. Seamless Branched Telodendria + Clean Cutaway Hero Bouton (ZERO tube stabbing inside bouton!)
+    mat_term = make_material("MatTerminals", "#d6947c", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14)
     bm_term = bmesh.new()
     bm_ves = bmesh.new()
     root = axon_center(2.62)
     boutons = [
         (Vector((3.44, 0.14, 0.08)), True),
-        (Vector((3.30, 0.62, -0.22)), False),
-        (Vector((3.24, -0.48, 0.30)), False),
-        (Vector((3.20, -0.62, -0.30)), False),
-        (Vector((3.12, 0.36, 0.44)), False),
+        (Vector((3.28, 0.60, -0.20)), False),
+        (Vector((3.22, -0.46, 0.28)), False),
+        (Vector((3.18, -0.60, -0.28)), False),
+        (Vector((3.12, 0.34, 0.42)), False),
     ]
     terminal_paths = []
     for idx, (tip, hero_cut) in enumerate(boutons):
         fork = root.lerp(tip, 0.48) + Vector((0.02, 0.08 * (1 if idx % 2 == 0 else -1), 0.03 * (-1 if idx % 3 else 1)))
-        pts = catmull_rom([root, fork, tip], samples_per_seg=9)
-        bm_add_tube(bm_term, pts, lambda t: (0.048 * (1.0 - 0.48 * t) + 0.017) * (1.0 + 0.22 * math.exp(-((t - 0.58) ** 2) / 0.012)), rings=14)
+        full_pts = catmull_rom([root, fork, tip], samples_per_seg=9)
+        terminal_paths.append([round(v, 4) for p in full_pts for v in p])
         if hero_cut:
-            bm_add_cutaway_dome(bm_term, tip, (0.175, 0.140, 0.135), thickness=0.020,
-                                cut_dir=(0.15, 0.05, 0.985), cut_dot=0.25, u_segs=32, v_segs=20,
-                                hex_outer="#cc8e77", hex_inner="#ad715b")
-            for v_off in [(-0.048, 0.024, 0.01), (0.024, 0.048, -0.02), (0.058, -0.024, 0.01),
-                          (-0.024, -0.046, 0.02), (0.044, 0.012, 0.03), (-0.055, -0.012, -0.02)]:
-                bm_add_sphere(bm_ves, tip + Vector(v_off), 0.023, segs=12, rings=8)
+            # Stop the telodendrion tube at the bouton NECK (r=0.175 away from tip), flaring cleanly into the dome wall!
+            neck_pts = [p for p in full_pts if (p - tip).length >= 0.145]
+            neck_dir = (tip - neck_pts[-1]).normalized()
+            neck_pts.append(tip - neck_dir * 0.148)
+            bm_add_tube(bm_term, neck_pts,
+                        lambda t: (0.046 * (1.0 - 0.38 * t) + 0.018) * (1.0 + 0.42 * (max(0.0, (t - 0.72) / 0.28) ** 2)),
+                        rings=14, cap_end=False,
+                        color_fn=lambda t: _lerp_hex_srgb("#e3c27e", "#d6947c", min(1.0, t * 1.4)),
+                        wave_fn_t=lambda t: axon_wave_u(2.62 + 0.70 * t))
+            bm_add_cutaway_dome(bm_term, tip, (0.175, 0.148, 0.142), thickness=0.022,
+                                cut_dir=(0.12, 0.04, 0.992), cut_dot=0.26, u_segs=32, v_segs=18,
+                                hex_outer="#d6947c", hex_inner="#b5745e", hex_rim="#e3a68f")
+            # Synaptic vesicles clustered near the distal active-zone face (zero collision with neck or mitochondrion!)
+            for v_off in [(-0.045, -0.025, 0.01), (0.020, -0.052, -0.01), (0.068, -0.032, 0.01),
+                          (0.078, 0.020, 0.00), (0.035, 0.005, 0.025), (-0.015, -0.065, -0.02),
+                          (0.088, -0.010, -0.02), (0.010, -0.025, -0.03)]:
+                bm_add_sphere(bm_ves, tip + Vector(v_off), 0.020, segs=12, rings=8, hex_tint="#f7bd5c")
         else:
-            bm_add_ellipsoid(bm_term, tip, (0.095, 0.078, 0.075), u_segs=18, v_segs=12, noise_amp=0.06, seed=idx + 2.0)
-        terminal_paths.append([round(v, 4) for p in pts for v in p])
+            bm_add_tube(bm_term, full_pts,
+                        lambda t: (0.046 * (1.0 - 0.45 * t) + 0.016) * (1.0 + 0.20 * math.exp(-((t - 0.58) ** 2) / 0.012)),
+                        rings=12, color_fn=lambda t: _lerp_hex_srgb("#e3c27e", "#d6947c", min(1.0, t * 1.3)),
+                        wave_fn_t=lambda t: axon_wave_u(2.62 + 0.65 * t))
+            bm_add_ellipsoid(bm_term, tip, (0.092, 0.076, 0.074), u_segs=16, v_segs=10, noise_amp=0.05, seed=idx + 2.0, hex_tint="#d6947c")
 
-    create_mesh_object("Axon_terminals", bm_term, mat_term, "Axon terminals (Boutons)", "#cc8e77",
-                       amp=0.07, freq=9.0, seed=16.0, wave_fn=cell_wave_coord,
+    create_mesh_object("Axon_terminals", bm_term, mat_term, "Axon terminals (Boutons)", "#d6947c",
+                       amp=0.05, freq=9.0, seed=16.0, wave_fn=lambda p: axon_wave_u(p.x),
                        extras={"terminal_paths": terminal_paths,
-                               "pin_anchor": [round(v, 4) for v in (Vector((3.44, 0.25, 0.12)))]})
+                               "pin_anchor": [round(v, 4) for v in (Vector((3.44, 0.25, 0.11)))]})
     create_mesh_object("Terminal_vesicles", bm_ves,
-                       make_material("MatTermVes", "#f7ba59", kind="membrane", rough_min=0.24, rough_max=0.38, normal_strength=0.14),
-                       "Synaptic vesicles in terminal", "#f7ba59", amp=0.05, freq=14.0, seed=16.5,
-                       extras={"pin_anchor": [round(v, 4) for v in (Vector((3.44, 0.16, 0.10)))]})
+                       make_material("MatTermVes", "#f7bd5c", kind="membrane", rough_min=0.24, rough_max=0.38, normal_strength=0.12),
+                       "Synaptic vesicles in terminal", "#f7bd5c", amp=0.04, freq=14.0, seed=16.5,
+                       extras={"pin_anchor": [round(v, 4) for v in (Vector((3.51, 0.14, 0.09)))]})
 
     export_glb("neuron-studio-cell.glb")
 
 
 # ==============================================================================
-# SCENE 2: MEMBRANE & HELICAL ION CHANNEL CUTAWAY (neuron-studio-membrane.glb)
+# SCENE 2: MOLECULAR MEMBRANE & CRYO-EM ION CHANNELS (neuron-studio-membrane.glb)
 # ==============================================================================
 def build_membrane_cutaway():
     reset_scene()
-    px, lx, nx, kx = -0.94, -0.32, 0.30, 0.94
-    protein_holes = [(px, 0.0, 0.24), (lx, 0.0, 0.18), (nx, 0.0, 0.25), (kx, 0.0, 0.23)]
+    px, lx, nx, kx = -0.96, -0.34, 0.30, 0.96
+    # Exact exclusion ellipses (cx, cz, rx, rz) covering full VSD/domain footprints + margin -> ZERO lipid/protein clipping!
+    protein_holes = [
+        (px, 0.0, 0.255, 0.230),
+        (lx, 0.0, 0.195, 0.195),
+        (nx, 0.0, 0.315, 0.250),
+        (kx, 0.0, 0.305, 0.245),
+    ]
 
     def inside_protein(x, z):
-        return any(
-            math.hypot(x - hx, z - hz) < hr
-            or (z > -0.02 and abs(x - hx) < hr * 0.96)
-            for hx, hz, hr in protein_holes
-        )
+        for hx, hz, rx, rz in protein_holes:
+            if ((x - hx) / rx) ** 2 + ((z - hz) / rz) ** 2 < 1.0:
+                return True
+            # Open front viewing window directly in front of each protein so cutaway pores are 100% unobstructed
+            if z > -0.02 and abs(x - hx) < rx * 0.96:
+                return True
+        return False
 
-    # 1. Fluid Liquid-Crystal Bilayer + Cis-Oleoyl Kinks + Cholesterol + ECF Glycocalyx (Zero filler blobs!)
-    mat_heads = make_material("MatLipidHeads", "#dfbc87", kind="membrane", rough_min=0.22, rough_max=0.36, normal_strength=0.14)
-    mat_tails = make_material("MatLipidTails", "#9a7a4a", kind="lipid_tail", rough_min=0.20, rough_max=0.32, normal_strength=0.12)
+    # 1. Cutaway Front-Row Bilayer in GLB (< 20K verts!) + Exported Full Fluid Mosaic Lattice for GPU Instancing in Three.js!
+    mat_heads = make_material("MatLipidHeads", "#e8c892", kind="membrane", rough_min=0.22, rough_max=0.34, normal_strength=0.12)
+    mat_tails = make_material("MatLipidTails", "#b5925b", kind="lipid_tail", rough_min=0.22, rough_max=0.34, normal_strength=0.12)
     bm_heads = bmesh.new()
     bm_tails = bmesh.new()
+    gpu_lipids = []  # [x, wave_y, z, rot_a, kink_sign] for GPU-instanced back fluid sheet in Three.js
 
-    step = 0.075
+    step = 0.078
     row_i = 0
     z = -0.52
     lip_idx = 0
-    while z <= 0.40:
+    while z <= 0.38:
         x_off = (step * 0.5) if (row_i % 2) else 0.0
-        x = -1.46 + x_off
-        while x <= 1.46:
+        x = -1.48 + x_off
+        while x <= 1.48:
             if not inside_protein(x, z):
-                wave_y = 0.018 * math.sin(x * 2.4 + z * 2.1) + 0.007 * math.cos(x * 4.5 - z * 3.1)
-                jit_y = 0.006 * math.sin(lip_idx * 1.73)
+                wave_y = 0.018 * math.sin(x * 2.4 + z * 2.1) + 0.007 * math.cos(x * 4.4 - z * 3.0)
+                jit_y = 0.005 * math.sin(lip_idx * 1.73)
                 rot_a = lip_idx * 2.39996
-                ca, sa = math.cos(rot_a), math.sin(rot_a)
-                for side in (-1.0, 1.0):
-                    hy = side * 0.242 + wave_y + jit_y * side
-                    bm_add_ellipsoid(bm_heads, (x, hy, z), (0.039, 0.035, 0.039), u_segs=12, v_segs=8)
-                    # Saturated acyl chain
-                    pts1 = [
-                        (x - ca * 0.012, hy - side * 0.032, z - sa * 0.012),
-                        (x - ca * 0.015 + sa * 0.006, hy - side * 0.120, z - sa * 0.015 + ca * 0.006),
-                        (x - ca * 0.008, hy - side * 0.214, z - sa * 0.008),
-                    ]
-                    # Oleoyl cis-double-bond unsaturated chain (~32 deg mid-chain bend)
-                    kink = 0.030 * (1.0 if lip_idx % 2 == 0 else -1.0)
-                    pts2 = [
-                        (x + ca * 0.012, hy - side * 0.032, z + sa * 0.012),
-                        (x + ca * 0.018, hy - side * 0.105, z + sa * 0.018),
-                        (x + ca * 0.034 + sa * kink * 0.4, hy - side * 0.155, z + sa * 0.028 + kink * 0.35),
-                        (x + ca * 0.016, hy - side * 0.214, z + sa * 0.014),
-                    ]
-                    bm_add_tube(bm_tails, pts1, 0.0082, rings=6, cap_start=False, cap_end=True, hex_tint="#a1804c")
-                    bm_add_tube(bm_tails, pts2, 0.0082, rings=6, cap_start=False, cap_end=True, hex_tint="#8d6e3e")
-                # Subtle glycocalyx oligosaccharide antennae on outer (ECF) heads
-                if lip_idx % 13 == 3 and -0.35 < z < 0.22:
-                    hy_top = 0.242 + wave_y + jit_y
-                    for gi in range(3):
-                        gx = x + 0.014 * gi
-                        gy = hy_top + 0.044 + gi * 0.028
-                        gz = z + 0.008 * math.sin(gi * 2.0 + lip_idx)
-                        bm_add_sphere(bm_heads, (gx, gy, gz), 0.014, segs=8, rings=6, hex_tint="#d4ecd2")
-                # Intercalated planar cholesterol steroid core between leaflets
+                kink_sign = 1.0 if lip_idx % 2 == 0 else -1.0
+                # Bake the hero front cross-section rows (z >= 0.14 or near edges) directly into GLB for crisp selection/Blender preview;
+                # Export the remaining interior rows into GPU-instanced live-undulating fluid lipid lattice!
+                is_baked_hero = (z >= 0.14) or (abs(x) > 1.32) or (z < -0.44)
+                if is_baked_hero:
+                    ca, sa = math.cos(rot_a), math.sin(rot_a)
+                    for side in (-1.0, 1.0):
+                        hy = side * 0.242 + wave_y + jit_y * side
+                        bm_add_ellipsoid(bm_heads, (x, hy, z), (0.038, 0.034, 0.038), u_segs=10, v_segs=7, hex_tint="#e8c892")
+                        pts1 = [
+                            (x - ca * 0.011, hy - side * 0.030, z - sa * 0.011),
+                            (x - ca * 0.014 + sa * 0.006, hy - side * 0.120, z - sa * 0.014 + ca * 0.006),
+                            (x - ca * 0.008, hy - side * 0.212, z - sa * 0.008),
+                        ]
+                        kink = 0.028 * kink_sign
+                        pts2 = [
+                            (x + ca * 0.011, hy - side * 0.030, z + sa * 0.011),
+                            (x + ca * 0.016, hy - side * 0.105, z + sa * 0.016),
+                            (x + ca * 0.032 + sa * kink * 0.35, hy - side * 0.155, z + sa * 0.026 + kink * 0.32),
+                            (x + ca * 0.015, hy - side * 0.212, z + sa * 0.013),
+                        ]
+                        bm_add_tube(bm_tails, pts1, 0.0078, rings=6, cap_start=False, cap_end=True, hex_tint="#bd9960")
+                        bm_add_tube(bm_tails, pts2, 0.0078, rings=6, cap_start=False, cap_end=True, hex_tint="#a6834e")
+                    # Physically bonded glycocalyx oligosaccharide stalk on ECF heads (ZERO floating bubbles!)
+                    if lip_idx % 9 == 2 and z > 0.14:
+                        hy_top = 0.242 + wave_y + jit_y
+                        g_pts = [
+                            (x, hy_top + 0.026, z),
+                            (x + 0.012, hy_top + 0.064, z + 0.006),
+                            (x + 0.026, hy_top + 0.098, z - 0.006),
+                        ]
+                        bm_add_tube(bm_heads, g_pts, 0.006, rings=6, hex_tint="#c9e6c7")
+                        for gp in g_pts[1:]:
+                            bm_add_sphere(bm_heads, gp, 0.014, segs=8, rings=6, hex_tint="#d9f2d7")
+                    # Intercalated cholesterol tetracyclic ring nestled smoothly between acyl chains
+                    if lip_idx % 5 == 0:
+                        ch_y = (0.068 if (lip_idx // 5) % 2 == 0 else -0.068) + wave_y
+                        bm_add_ellipsoid(bm_tails, (x, ch_y, z + 0.006), (0.018, 0.090, 0.011),
+                                         u_segs=8, v_segs=6, rot_euler=(0.06, rot_a * 0.3, 0.06), hex_tint="#d9b468")
+                else:
+                    gpu_lipids.extend([round(x, 4), round(wave_y, 4), round(z, 4), round(rot_a, 3), kink_sign])
                 lip_idx += 1
-                if lip_idx % 6 == 0:
-                    ch_y = (0.065 if (lip_idx // 6) % 2 == 0 else -0.065) + wave_y
-                    bm_add_ellipsoid(bm_tails, (x, ch_y, z + 0.008), (0.022, 0.104, 0.012),
-                                     u_segs=10, v_segs=7, rot_euler=(0.06, rot_a * 0.3, 0.08), hex_tint="#cfa95d")
             x += step
         z += step * 0.87
         row_i += 1
 
     create_mesh_object("Phospholipid_bilayer_heads", bm_heads, mat_heads,
-                       "Phospholipid bilayer (Hydrophilic heads)", "#dfbc87", amp=0.05, freq=9.0, seed=1.0,
-                       extras={"pin_anchor": [-0.63, 0.26, 0.32]})
+                       "Phospholipid bilayer (Hydrophilic heads)", "#e8c892", amp=0.045, freq=9.0, seed=1.0,
+                       extras={"lipid_instances": gpu_lipids, "pin_anchor": [-0.64, 0.26, 0.30]})
     create_mesh_object("Phospholipid_bilayer_tails", bm_tails, mat_tails,
-                       "Phospholipid bilayer (Hydrophobic tails & cholesterol)", "#9a7a4a", amp=0.05, freq=12.0, seed=1.4,
-                       extras={"pin_anchor": [-0.61, 0.02, 0.32]})
+                       "Phospholipid bilayer (Hydrophobic tails & cholesterol)", "#b5925b", amp=0.045, freq=12.0, seed=1.4,
+                       extras={"pin_anchor": [-0.62, 0.02, 0.30]})
 
-    # 2. Na+/K+ ATPase Pump (px = -0.94): M7-M10 scaffold + A/P/N domains + E1<->E2 morphing transport cradle
+    # 2. Authentic P-Type Na+/K+ ATPase Pump (px = -0.96): Solid 10-TM cryo-EM barrel + Beta-subunit cap + Articulated A/P/N domains
     bm = bmesh.new()
-    for ang_deg in (40, 145, 220, 320):
-        ang = math.radians(ang_deg)
-        dir_r = Vector((math.cos(ang), 0.0, math.sin(ang)))
-        bm_add_helix_coil(
-            bm,
-            Vector((px, -0.31, 0.0)) + dir_r * 0.145,
-            Vector((px, 0.31, 0.0)) + dir_r * 0.145,
-            coil_r=0.016, wire_r=0.022, turns=2.5, steps=20, phase=ang, rings=8, hex_tint="#7363c7"
-        )
-    # Cytoplasmic P-type ATPase Actuator (A), Phosphorylation (P), and hinged Nucleotide-binding (N) jaw
-    bm_add_ellipsoid(bm, (px - 0.11, -0.36, 0.05), (0.082, 0.072, 0.062), u_segs=16, v_segs=10, noise_amp=0.09, seed=2.1, hex_tint="#6a59bd")
-    bm_add_ellipsoid(bm, (px + 0.01, -0.34, -0.02), (0.078, 0.068, 0.058), u_segs=14, v_segs=10, noise_amp=0.08, seed=2.3, hex_tint="#8b7ce3")
-    bm_add_tube(bm, catmull_rom([(px + 0.03, -0.33, 0.01), (px + 0.10, -0.39, 0.05), (px + 0.15, -0.45, 0.06)], 5),
-                lambda t: 0.045 * (0.9 + 0.25 * math.sin(math.pi * t)), rings=10, hex_tint="#7d6dd4")
-    bm_add_ellipsoid(bm, (px + 0.14, -0.45, 0.05), (0.086, 0.068, 0.064), u_segs=16, v_segs=10, noise_amp=0.09, seed=2.5, hex_tint="#9c8ef0")
+    bm_add_cryo_barrel_envelope(
+        bm, (px, 0.0, 0.0), height=0.58, outer_r=0.175, inner_r=0.095,
+        arc=1.34 * math.pi, ang_center=-0.5 * math.pi, v_segs=12, u_segs=22,
+        bulge_fn=lambda t: 1.0 + 0.14 * math.sin(math.pi * t),
+        inner_fn=lambda t: 0.92 - 0.16 * math.sin(math.pi * t),
+        hex_outer="#7d6cd4", hex_inner="#a394ed", hex_cut="#8c7ce0"
+    )
+    # Extracellular glycosylated beta-subunit cap arch
+    bm_add_ellipsoid(bm, (px - 0.08, 0.34, -0.04), (0.115, 0.072, 0.088), u_segs=16, v_segs=10, noise_amp=0.08, seed=2.0, hex_tint="#9c8ef0")
+    bm_add_tube(bm, [(px - 0.11, 0.22, -0.04), (px - 0.09, 0.32, -0.04)], 0.026, rings=8, hex_tint="#8a7be0")
+    # Sculpted cytoplasmic P-type domains (A-Actuator, P-Phosphorylation, hinged N-Nucleotide jaw) connected by stalks!
+    bm_add_tube(bm, [(px - 0.10, -0.24, 0.0), (px - 0.12, -0.35, 0.02)], 0.028, rings=8, hex_tint="#7463c9")
+    bm_add_ellipsoid(bm, (px - 0.13, -0.38, 0.03), (0.082, 0.068, 0.062), u_segs=16, v_segs=10, noise_amp=0.08, seed=2.1, hex_tint="#7362c7")
+    bm_add_tube(bm, [(px + 0.02, -0.25, -0.02), (px + 0.03, -0.35, -0.01)], 0.032, rings=8, hex_tint="#8878de")
+    bm_add_ellipsoid(bm, (px + 0.03, -0.37, -0.01), (0.084, 0.068, 0.062), u_segs=16, v_segs=10, noise_amp=0.07, seed=2.3, hex_tint="#9384e8")
+    bm_add_tube(bm, catmull_rom([(px + 0.06, -0.36, 0.01), (px + 0.13, -0.41, 0.05), (px + 0.16, -0.46, 0.06)], 5),
+                lambda t: 0.038 * (0.9 + 0.2 * math.sin(math.pi * t)), rings=9, hex_tint="#8676dc")
+    bm_add_ellipsoid(bm, (px + 0.15, -0.47, 0.05), (0.086, 0.066, 0.062), u_segs=16, v_segs=10, noise_amp=0.08, seed=2.5, hex_tint="#a79af5")
     create_mesh_object("Na_K_ATPase_pump", bm,
-                       make_material("MatPump", "#8b7ae0", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.22),
-                       "Na+/K+ ATPase pump", "#8b7ae0", amp=0.05, freq=8.0, seed=2.0,
-                       extras={"pivot": [px, 0.0, 0.0], "pump_x": px, "atp_pocket": [px + 0.09, -0.38, 0.10],
-                               "pin_anchor": [px - 0.12, 0.18, 0.14]})
+                       make_material("MatPump", "#8f7fe6", kind="protein", rough_min=0.34, rough_max=0.50, normal_strength=0.20),
+                       "Na+/K+ ATPase pump", "#8f7fe6", amp=0.05, freq=8.0, seed=2.0,
+                       extras={"pivot": [px, 0.0, 0.0], "pump_x": px, "atp_pocket": [px + 0.09, -0.41, 0.09],
+                               "pin_anchor": [px - 0.12, 0.34, 0.04]})
 
+    # Clean alternating-access E1 <-> E2 gating cradle seated inside the pump cavity (NO sideways rotation collision!)
     def build_pump_cradle(bm_target, e2_state):
-        # Twin E1/E2 gating lobes: E1 (0.0) opens downward to ICF; E2 (1.0) opens upward to ECF
         for sign in (-1.0, 1.0):
-            top_x = sign * (0.042 + 0.056 * e2_state)
-            bot_x = sign * (0.096 - 0.054 * e2_state)
+            top_x = sign * (0.022 + 0.054 * e2_state)
+            bot_x = sign * (0.076 - 0.054 * e2_state)
             pts = catmull_rom([
-                (bot_x, -0.24, 0.0),
-                (sign * 0.052, 0.0, 0.01 * sign),
-                (top_x, 0.24, 0.0),
+                (bot_x, -0.23, 0.01),
+                (sign * 0.048, 0.0, 0.02),
+                (top_x, 0.23, 0.01),
             ], 6)
-            bm_add_tube(bm_target, pts, lambda t: 0.030 * (0.85 + 0.30 * math.sin(math.pi * t)), rings=10, hex_tint="#b5a7f5")
+            bm_add_tube(bm_target, pts, lambda t: 0.026 * (0.88 + 0.28 * math.sin(math.pi * t)), rings=10, hex_tint="#bfb2fa")
+            # Sculpted occluding gate wedge at constriction end
+            bm_add_ellipsoid(bm_target, (top_x * 0.85, 0.18, 0.02), (0.024, 0.036, 0.022), u_segs=10, v_segs=7, hex_tint="#d2c8ff")
+            bm_add_ellipsoid(bm_target, (bot_x * 0.85, -0.18, 0.02), (0.024, 0.036, 0.022), u_segs=10, v_segs=7, hex_tint="#d2c8ff")
 
     bm_rock, rock_morph = build_dual_morph_coords(build_pump_cradle)
     pump_rocker = create_mesh_object("NaK_pump_rocker", bm_rock,
-                                     make_material("MatPumpRocker", "#b5a7f5", kind="protein", rough_min=0.20, rough_max=0.34, normal_strength=0.20),
-                                     "Na+/K+ pump conformational domain", "#b5a7f5", amp=0.04, freq=10.0, seed=2.2,
+                                     make_material("MatPumpRocker", "#bfb2fa", kind="protein", rough_min=0.30, rough_max=0.46, normal_strength=0.18),
+                                     "Na+/K+ pump conformational domain", "#bfb2fa", amp=0.04, freq=10.0, seed=2.2,
                                      origin_offset=(px, 0.0, 0.0), extras={"pin_anchor": [px, 0.02, 0.05]})
     pump_rocker.location = B((px, 0.0, 0.0))
     apply_morph_target(pump_rocker, "E2_Outward", rock_morph)
 
     bm = bmesh.new()
-    bm_add_ellipsoid(bm, (px + 0.09, -0.38, 0.09), (0.048, 0.032, 0.032), u_segs=16, v_segs=10, noise_amp=0.10, seed=2.5, hex_tint="#f5d76e")
-    for po in ((-0.035, 0.008, 0.02), (0.0, 0.016, 0.022), (0.035, 0.008, 0.02)):
-        bm_add_sphere(bm, (px + 0.09 + po[0], -0.38 + po[1], 0.09 + po[2]), 0.015, segs=10, rings=8, hex_tint="#fff0a6")
+    bm_add_ellipsoid(bm, (px + 0.09, -0.41, 0.09), (0.044, 0.028, 0.028), u_segs=14, v_segs=9, noise_amp=0.08, seed=2.5, hex_tint="#f5d871")
+    for po in ((-0.032, 0.008, 0.018), (0.0, 0.014, 0.020), (0.032, 0.008, 0.018)):
+        bm_add_sphere(bm, (px + 0.09 + po[0], -0.41 + po[1], 0.09 + po[2]), 0.014, segs=10, rings=7, hex_tint="#fff2ad")
     create_mesh_object("ATP_binding_site", bm,
-                       make_material("MatATP", "#f5d76e", kind="protein", rough_min=0.20, rough_max=0.34,
-                                     emission_hex="#f5d76e", emission_strength=0.22, normal_strength=0.18),
-                       "ATP hydrolysis site", "#f5d76e", amp=0.05, freq=11.0, seed=2.7,
-                       extras={"pin_anchor": [px + 0.09, -0.38, 0.12]})
+                       make_material("MatATP", "#f5d871", kind="protein", rough_min=0.22, rough_max=0.36,
+                                     emission_hex="#f5d871", emission_strength=0.24, normal_strength=0.16),
+                       "ATP hydrolysis site", "#f5d871", amp=0.04, freq=11.0, seed=2.7,
+                       extras={"pin_anchor": [px + 0.09, -0.41, 0.12]})
 
-    # 3. K+ Leak Channel (lx = -0.32) — Coiled two-pore domain architecture
+    # 3. Biophysically Accurate Dimeric K2P K+ Leak Channel (lx = -0.34) — ZERO VSDs, Iconic Extracellular Cap Arch!
     bm = bmesh.new()
-    for ang_deg in (30, 150, 210, 330):
-        ang = math.radians(ang_deg)
-        bm_add_cryo_subunit_verts(bm, (lx, 0.0, 0.0), Vector((math.cos(ang), 0.0, math.sin(ang))), 0.58,
-                                  pore_r=0.088, hel_r=0.022, twist_rad=0.52, selectivity_pinch=0.024, loop_bulge=0.024,
-                                  hex_pore="#4dc4b0", hex_vsd="#2b9180", hex_s4="#82f2df", hex_filter="#a6fff0", morph_state=0.45)
+    bm_add_cryo_barrel_envelope(
+        bm, (lx, 0.0, 0.0), height=0.56, outer_r=0.132, inner_r=0.068,
+        arc=1.38 * math.pi, ang_center=-0.5 * math.pi, v_segs=12, u_segs=22,
+        bulge_fn=lambda t: 0.96 + 0.14 * ((abs(t - 0.5) * 2.0) ** 1.6),
+        inner_fn=lambda t: 0.72 + 0.30 * abs(t - 0.68),
+        hex_outer="#36a694", hex_inner="#66dec8", hex_cut="#4cc7b2"
+    )
+    # Sculpted low-profile K2P extracellular helical cap dome with lateral K+ side portals
+    cap_pts = catmull_rom([
+        (lx - 0.115, 0.24, -0.02),
+        (lx - 0.085, 0.35, 0.00),
+        (lx, 0.39, 0.01),
+        (lx + 0.085, 0.35, 0.00),
+        (lx + 0.115, 0.24, -0.02),
+    ], 6)
+    bm_add_tube(bm, cap_pts, lambda t: 0.036 * (0.82 + 0.35 * math.sin(math.pi * t)), rings=10, hex_tint="#6de3ce")
+    bm_add_ellipsoid(bm, (lx, 0.39, 0.00), (0.072, 0.036, 0.052), u_segs=14, v_segs=9, hex_tint="#7ef0db")
+    # Internal M2/M4 pore helices + narrow constitutive TVGYG selectivity filter (always open!)
+    for sign in (-1.0, 1.0):
+        h_pts = catmull_rom([(lx + sign * 0.076, -0.27, 0.01), (lx + sign * 0.056, 0.0, -0.02), (lx + sign * 0.044, 0.25, 0.0)], 5)
+        bm_add_tube(bm, h_pts, 0.022, rings=9, hex_tint="#54cfb9")
     create_mesh_object("K_leak_channel", bm,
-                       make_material("MatKLeak", "#4dc4b0", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.22),
-                       "K+ leak channel", "#4dc4b0", amp=0.05, freq=9.0, seed=3.0,
-                       extras={"pore_x": lx, "pin_anchor": [lx - 0.09, 0.18, 0.12]})
+                       make_material("MatKLeak", "#4ec7b2", kind="protein", rough_min=0.34, rough_max=0.50, normal_strength=0.20),
+                       "K+ leak channel (K2P)", "#4ec7b2", amp=0.05, freq=9.0, seed=3.0,
+                       extras={"pore_x": lx, "pin_anchor": [lx, 0.44, 0.04]})
 
-    # 4. Voltage-gated Na+ Channel (Nav, nx = +0.30) with S4/S6 Activate morph + coiled cryo-EM subunits + IFMT collar
+    # 4. Cryo-EM Voltage-gated Na+ Channel (Nav, nx = +0.30) with S4/S6 Activate morph & Integrated S6 Cuffs + Curved-Dock IFMT Lid
     def build_nav_mesh(bm_target, m_st):
-        for ang_deg in (145, 215, 290, 355):
-            ang = math.radians(ang_deg)
-            bm_add_cryo_subunit_verts(bm_target, (nx, 0.0, 0.0), Vector((math.cos(ang), 0.0, math.sin(ang))), 0.66,
-                                      pore_r=0.118, hel_r=0.026, twist_rad=0.68, selectivity_pinch=0.028,
-                                      hex_pore="#f0a848", hex_vsd="#c96b2c", hex_s4="#ffe57f", hex_filter="#fff2bf",
-                                      morph_state=m_st)
-        bm_add_torus(bm_target, (nx, -0.26, 0.0), (0, 1, 0), 0.145, 0.018, maj_segs=22, min_segs=8, hex_tint="#cc7635")
+        bm_add_voltage_gated_channel(
+            bm_target, (nx, 0.0, 0.0), height=0.64, pore_r=0.098, outer_r=0.172, hel_r=0.025,
+            hex_body="#de883c", hex_pore="#f5b35d", hex_vsd="#c4632b", hex_s4="#ffea85", hex_filter="#fff0b8",
+            morph_state=m_st
+        )
 
     bm_nav, nav_morph = build_dual_morph_coords(build_nav_mesh)
     nav_obj = create_mesh_object("Voltage_gated_Na_channel", bm_nav,
-                                 make_material("MatNav", "#eba148", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.22),
-                                 "Voltage-gated Na+ channel (Nav)", "#eba148", amp=0.05, freq=8.0, seed=4.0,
-                                 extras={"pore_x": nx, "pin_anchor": [nx - 0.16, 0.20, 0.14]})
+                                 make_material("MatNav", "#eb9e46", kind="protein", rough_min=0.34, rough_max=0.50, normal_strength=0.20),
+                                 "Voltage-gated Na+ channel (Nav)", "#eb9e46", amp=0.045, freq=8.0, seed=4.0,
+                                 extras={"pore_x": nx, "pin_anchor": [nx - 0.22, 0.22, 0.08]})
     apply_morph_target(nav_obj, "Activate", nav_morph)
 
-    # Lower S6 bundle-crossing helical collars seated flush inside intracellular base (no floating banana shapes!)
+    # Anatomically seated S6 bundle-crossing activation gate cuffs (flush inside intracellular constriction)
     for side_label, sign in (("L", -1.0), ("R", 1.0)):
         bm = bmesh.new()
         p_pts = catmull_rom([
-            (0.0, 0.0, 0.0),
-            (-sign * 0.036, -0.012, 0.016),
-            (-sign * 0.072, -0.018, 0.004),
+            (0.0, 0.02, -0.01),
+            (-sign * 0.036, -0.008, 0.014),
+            (-sign * 0.072, -0.016, 0.004),
         ], 6)
-        bm_add_tube(bm, p_pts, lambda t: 0.020 * (0.85 + 0.35 * math.sin(math.pi * t)), rings=10, hex_tint="#ffd278")
+        bm_add_tube(bm, p_pts, lambda t: 0.023 * (0.86 + 0.30 * math.sin(math.pi * t)), rings=10, hex_tint="#ffd67c")
         gate = create_mesh_object(f"Nav_activation_gate_{side_label}", bm,
-                                  make_material(f"MatNavM{side_label}", "#ffd278", kind="protein", rough_min=0.20, rough_max=0.34, normal_strength=0.18),
-                                  "Nav activation gate (m-gate)", "#ffd278", amp=0.04, freq=12.0, seed=4.3,
-                                  origin_offset=(nx + sign * 0.088, -0.13, 0.0),
-                                  extras={"pin_anchor": [nx + sign * 0.05, -0.14, 0.03]})
-        gate.location = B((nx + sign * 0.088, -0.13, 0.0))
+                                  make_material(f"MatNavM{side_label}", "#ffd67c", kind="protein", rough_min=0.28, rough_max=0.42, normal_strength=0.16),
+                                  "Nav activation gate (m-gate)", "#ffd67c", amp=0.04, freq=12.0, seed=4.3,
+                                  origin_offset=(nx + sign * 0.082, -0.17, 0.01),
+                                  extras={"pin_anchor": [nx + sign * 0.045, -0.18, 0.03]})
+        gate.location = B((nx + sign * 0.082, -0.17, 0.01))
 
-    # Structured Domain III-IV IFMT hydrophobic motif hairpin & dock wedge (no clown-nose ball!)
-    bm = bmesh.new()
-    chain_steps = 18
-
-    def eval_ifmt_chain(plug_frac, t):
+    # Structured Domain III-IV IFMT hydrophobic hinge-lid (cleanly docks into intracellular S6 vestibule with ZERO torus clipping!)
+    def build_ifmt_lid(bm_target, plug_frac):
         p0 = Vector((0.0, 0.0, 0.0))
-        p1_rest = Vector((0.04, -0.10, 0.02))
-        p2_rest = Vector((0.10, -0.14, 0.02))
-        p3_rest = Vector((0.16, -0.11, 0.01))
+        p1 = Vector((0.045, -0.095, 0.025)).lerp(Vector((0.048, -0.038, 0.038)), plug_frac)
+        p2 = Vector((0.105, -0.135, 0.022)).lerp(Vector((0.108, 0.025, 0.026)), plug_frac)
+        p3 = Vector((0.155, -0.105, 0.010)).lerp(Vector((0.155, 0.082, 0.008)), plug_frac)
+        pts = catmull_rom([p0, p1, p2, p3], 6)
+        bm_add_tube(bm_target, pts, lambda t: 0.014 + 0.005 * (t ** 2), rings=10, hex_tint="#d95252")
+        # Multi-lobed hydrophobic IFMT triad docking plug
+        tip = p3 + Vector((0.0, 0.016, 0.0))
+        bm_add_ellipsoid(bm_target, tip, (0.048, 0.036, 0.040), u_segs=14, v_segs=10, noise_amp=0.10, seed=4.8, hex_tint="#eb5e5e")
+        bm_add_ellipsoid(bm_target, tip + Vector((0.024, 0.010, 0.014)), (0.025, 0.022, 0.022), u_segs=10, v_segs=7, hex_tint="#ff9d6b")
+        bm_add_ellipsoid(bm_target, tip + Vector((-0.022, 0.012, 0.012)), (0.022, 0.020, 0.020), u_segs=10, v_segs=7, hex_tint="#ff9d6b")
 
-        p1_plug = Vector((0.04, -0.05, 0.035))
-        p2_plug = Vector((0.10, 0.01, 0.025))
-        p3_plug = Vector((0.16, 0.055, 0.00))
-        pts = [p0, p1_rest.lerp(p1_plug, plug_frac), p2_rest.lerp(p2_plug, plug_frac), p3_rest.lerp(p3_plug, plug_frac)]
-        cr = catmull_rom(pts, 6)
-        u = t * (len(cr) - 1)
-        idx = min(len(cr) - 2, int(u))
-        return cr[idx].lerp(cr[idx + 1], u - idx)
-
-    rest_cpts = [eval_ifmt_chain(0.0, k / (chain_steps - 1)) for k in range(chain_steps)]
-    bm_add_tube(bm, rest_cpts, 0.013, rings=10, hex_tint="#c94949")
-    chain_vert_count = len(bm.verts)
-    tip_rest = rest_cpts[-1] + Vector((0.0, 0.018, 0.0))
-    # Multi-lobed hydrophobic IFMT motif hairpin wedge (Ile-Phe-Met-Thr hydrophobic triad)
-    bm_add_ellipsoid(bm, tip_rest, (0.044, 0.034, 0.038), u_segs=16, v_segs=10, noise_amp=0.14, seed=4.8, hex_tint="#df5656")
-    bm_add_ellipsoid(bm, tip_rest + Vector((0.022, 0.012, 0.014)), (0.024, 0.022, 0.022), u_segs=12, v_segs=8, hex_tint="#f59562")
-    bm.verts.ensure_lookup_table()
-    rest_local_cos = [Vector((v.co.x, v.co.z, -v.co.y)) for v in bm.verts]
-
-    h_gate = create_mesh_object("Nav_inactivation_gate", bm,
-                                make_material("MatNavH", "#e85858", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.22),
-                                "Nav inactivation gate (h-gate ball)", "#e85858", amp=0.05, freq=10.0, seed=4.8,
+    bm_h, h_morph = build_dual_morph_coords(build_ifmt_lid)
+    h_gate = create_mesh_object("Nav_inactivation_gate", bm_h,
+                                make_material("MatNavH", "#eb5e5e", kind="protein", rough_min=0.28, rough_max=0.44, normal_strength=0.18),
+                                "Nav inactivation gate (h-gate)", "#eb5e5e", amp=0.045, freq=10.0, seed=4.8,
                                 snap_anchor=False,
-                                extras={"pin_anchor": [nx, -0.37, 0.04], "pin_anchor_morph": [nx, -0.20, 0.04]})
-    h_gate.location = B((nx - 0.16, -0.27, 0.0))
-    h_gate.shape_key_add(name="Basis", from_mix=False)
-    inact_key = h_gate.shape_key_add(name="Inactivate", from_mix=False)
+                                origin_offset=(nx - 0.155, -0.29, 0.0),
+                                extras={"pin_anchor": [nx, -0.39, 0.04], "pin_anchor_morph": [nx, -0.19, 0.04]})
+    h_gate.location = B((nx - 0.155, -0.29, 0.0))
+    apply_morph_target(h_gate, "Inactivate", h_morph)
 
-    plug_cpts = [eval_ifmt_chain(1.0, k / (chain_steps - 1)) for k in range(chain_steps)]
-    wedge_delta = (plug_cpts[-1] + Vector((0.0, 0.018, 0.0))) - tip_rest
-    rings_tube = 10
-    for vi in range(len(h_gate.data.vertices)):
-        if vi < chain_steps * rings_tube:
-            step_i = min(chain_steps - 1, vi // rings_tube)
-            delta = plug_cpts[step_i] - rest_cpts[step_i]
-            inact_key.data[vi].co = B(rest_local_cos[vi] + delta)
-        elif vi < chain_vert_count:
-            delta = (plug_cpts[0] - rest_cpts[0]) if vi == chain_vert_count - 2 else (plug_cpts[-1] - rest_cpts[-1])
-            inact_key.data[vi].co = B(rest_local_cos[vi] + delta)
-        else:
-            inact_key.data[vi].co = B(rest_local_cos[vi] + wedge_delta)
-
-    # 5. Voltage-gated K+ Channel (Kv, kx = +0.94) with S4/S6 Activate morph + S6 cuff gates
+    # 5. Cryo-EM Voltage-gated K+ Channel (Kv, kx = +0.96) with S4/S6 Activate morph + Integrated S6 Cuffs
     def build_kv_mesh(bm_target, n_st):
-        for ang_deg in (145, 215, 290, 355):
-            ang = math.radians(ang_deg)
-            bm_add_cryo_subunit_verts(bm_target, (kx, 0.0, 0.0), Vector((math.cos(ang), 0.0, math.sin(ang))), 0.62,
-                                      pore_r=0.112, hel_r=0.025, twist_rad=0.64, selectivity_pinch=0.026,
-                                      hex_pore="#45c4eb", hex_vsd="#257da3", hex_s4="#9af2ff", hex_filter="#d1f9ff",
-                                      morph_state=n_st)
+        bm_add_voltage_gated_channel(
+            bm_target, (kx, 0.0, 0.0), height=0.60, pore_r=0.094, outer_r=0.166, hel_r=0.024,
+            hex_body="#329ec4", hex_pore="#60d2f5", hex_vsd="#227399", hex_s4="#a8f5ff", hex_filter="#d9faff",
+            morph_state=n_st
+        )
 
     bm_kv, kv_morph = build_dual_morph_coords(build_kv_mesh)
     kv_obj = create_mesh_object("Voltage_gated_K_channel", bm_kv,
-                                make_material("MatKv", "#3ab7db", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.22),
-                                "Voltage-gated K+ channel (Kv)", "#3ab7db", amp=0.05, freq=8.5, seed=5.0,
-                                extras={"pore_x": kx, "pin_anchor": [kx + 0.14, 0.18, 0.14]})
+                                make_material("MatKv", "#46c2eb", kind="protein", rough_min=0.34, rough_max=0.50, normal_strength=0.20),
+                                "Voltage-gated K+ channel (Kv)", "#46c2eb", amp=0.045, freq=8.5, seed=5.0,
+                                extras={"pore_x": kx, "pin_anchor": [kx + 0.21, 0.20, 0.08]})
     apply_morph_target(kv_obj, "Activate", kv_morph)
 
     for side_label, sign in (("L", -1.0), ("R", 1.0)):
         bm = bmesh.new()
-        p_pts = catmull_rom([(0.0, 0.0, 0.0), (-sign * 0.036, -0.008, 0.018), (-sign * 0.072, 0.008, 0.0)], 6)
-        bm_add_tube(bm, p_pts, lambda t: 0.020 * (0.85 + 0.35 * math.sin(math.pi * t)), rings=10, hex_tint="#7ae0fa")
+        p_pts = catmull_rom([(0.0, 0.01, -0.01), (-sign * 0.036, -0.006, 0.014), (-sign * 0.072, 0.008, 0.002)], 6)
+        bm_add_tube(bm, p_pts, lambda t: 0.022 * (0.86 + 0.30 * math.sin(math.pi * t)), rings=10, hex_tint="#85e6ff")
         kv_gate = create_mesh_object(f"Kv_activation_gate_{side_label}", bm,
-                                     make_material(f"MatKvG{side_label}", "#7ae0fa", kind="protein", rough_min=0.20, rough_max=0.34, normal_strength=0.18),
-                                     "Kv channel activation gate", "#7ae0fa", amp=0.04, freq=12.0, seed=5.3,
-                                     origin_offset=(kx + sign * 0.084, -0.21, 0.0),
-                                     extras={"pin_anchor": [kx + sign * 0.05, -0.21, 0.03]})
-        kv_gate.location = B((kx + sign * 0.084, -0.21, 0.0))
+                                     make_material(f"MatKvG{side_label}", "#85e6ff", kind="protein", rough_min=0.28, rough_max=0.42, normal_strength=0.16),
+                                     "Kv channel activation gate", "#85e6ff", amp=0.04, freq=12.0, seed=5.3,
+                                     origin_offset=(kx + sign * 0.080, -0.20, 0.01),
+                                     extras={"pin_anchor": [kx + sign * 0.045, -0.20, 0.03]})
+        kv_gate.location = B((kx + sign * 0.080, -0.20, 0.01))
 
     export_glb("neuron-studio-membrane.glb")
 
@@ -1613,18 +2031,26 @@ def build_membrane_cutaway():
 # ==============================================================================
 def build_chemical_synapse():
     reset_scene()
+    # Biophysically tighter, believable synaptic cleft: active zone y = 0.20, postsynaptic PSD y = -0.14 (cleft ~0.28 units!)
+    pre_y_bot, pre_y_top = 0.20, 0.31
+    post_y_top, post_y_bot = -0.14, -0.25
+    cav_sites = [(-0.50, 0.16), (0.50, 0.16)]
+    reuptake_sites = [(-0.74, -0.08), (0.74, -0.08)]
+    fusion_site = (0.0, 0.10)
+    receptor_sites = [(-0.38, 0.08), (0.02, 0.14), (0.42, 0.06)]
 
-    # 1. Presynaptic Terminal Dome + Continuous Rim Cross-Section Lipids + Active-Zone Double Bilayer
+    # 1. Continuous Double-Leaflet Presynaptic Terminal + Beveled Rim + Active-Zone Bilayer (NO railroad-track sticks!)
     bm = bmesh.new()
-    u_segs = 48
-    profile = [(0.92, 0.25), (1.02, 0.42), (1.06, 0.64), (0.94, 0.88),
-               (0.68, 1.08), (0.38, 1.24), (0.34, 1.44)]
-    outer_rows, inner_rows = [], []
+    u_segs = 44
+    profile = [(0.92, pre_y_bot), (1.01, 0.38), (1.05, 0.62), (0.93, 0.88),
+               (0.66, 1.08), (0.37, 1.24), (0.33, 1.44)]
+    outer_rows, inner_rows, lip0_r, lip1_r = [], [], [], []
     a0, a1 = math.radians(130), math.radians(410)
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm)
-    rgba_shell_o = (*hex_to_linear("#78ad98"), 1.0)
-    rgba_shell_i = (*hex_to_linear("#96c7b2"), 1.0)
+    uv_pre = _uv_layer(bm)
+    col_pre = _col_layer(bm)
+    c_sh_o = _srgb_rgba("#83baa3")
+    c_sh_i = _srgb_rgba("#a4d4bf")
+    c_rim = _srgb_rgba("#e3c591")
 
     for r_val, y_val in profile:
         orow, irow = [], []
@@ -1633,247 +2059,301 @@ def build_chemical_synapse():
             ca, sa = math.cos(ang), math.sin(ang)
             orow.append(bm.verts.new(B((r_val * ca, y_val, r_val * sa))))
             irow.append(bm.verts.new(B(((r_val - 0.068) * ca, y_val, (r_val - 0.068) * sa))))
+        r_m = r_val - 0.034
+        lip0_r.append(bm.verts.new(B((r_m * math.cos(a0 - 0.04), y_val, r_m * math.sin(a0 - 0.04)))))
+        lip1_r.append(bm.verts.new(B((r_m * math.cos(a1 + 0.04), y_val, r_m * math.sin(a1 + 0.04)))))
         outer_rows.append(orow)
         inner_rows.append(irow)
     for i in range(len(profile) - 1):
         v0, v1 = i / (len(profile) - 1), (i + 1) / (len(profile) - 1)
         for j in range(u_segs):
             u0, u1 = j / u_segs, (j + 1) / u_segs
-            _new_uv_face(bm, uv_lay, (outer_rows[i][j], outer_rows[i][j + 1], outer_rows[i + 1][j + 1], outer_rows[i + 1][j]),
-                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba_shell_o, col_lay)
-            _new_uv_face(bm, uv_lay, (inner_rows[i][j], inner_rows[i + 1][j], inner_rows[i + 1][j + 1], inner_rows[i][j + 1]),
-                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), rgba_shell_i, col_lay)
-        _new_uv_face(bm, uv_lay, (outer_rows[i][0], inner_rows[i][0], inner_rows[i + 1][0], outer_rows[i + 1][0]),
-                     ((0, v0), (0.2, v0), (0.2, v1), (0, v1)), rgba_shell_o, col_lay)
-        _new_uv_face(bm, uv_lay, (outer_rows[i][-1], outer_rows[i + 1][-1], inner_rows[i + 1][-1], inner_rows[i][-1]),
-                     ((0, v0), (0, v1), (0.2, v1), (0.2, v0)), rgba_shell_o, col_lay)
+            _new_uv_face(bm, uv_pre, (outer_rows[i][j], outer_rows[i][j + 1], outer_rows[i + 1][j + 1], outer_rows[i + 1][j]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), c_sh_o, col_pre)
+            _new_uv_face(bm, uv_pre, (inner_rows[i][j], inner_rows[i + 1][j], inner_rows[i + 1][j + 1], inner_rows[i][j + 1]),
+                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), c_sh_i, col_pre)
+        # Beveled polar-headgroup cross-section edge on cutaway dome
+        _new_uv_face(bm, uv_pre, (outer_rows[i][0], lip0_r[i], lip0_r[i + 1], outer_rows[i + 1][0]), ((0, v0), (0.12, v0), (0.12, v1), (0, v1)), c_rim, col_pre)
+        _new_uv_face(bm, uv_pre, (lip0_r[i], inner_rows[i][0], inner_rows[i + 1][0], lip0_r[i + 1]), ((0.12, v0), (0.24, v0), (0.24, v1), (0.12, v1)), c_rim, col_pre)
+        _new_uv_face(bm, uv_pre, (outer_rows[i][-1], outer_rows[i + 1][-1], lip1_r[i + 1], lip1_r[i]), ((0, v0), (0, v1), (0.12, v1), (0.12, v0)), c_rim, col_pre)
+        _new_uv_face(bm, uv_pre, (lip1_r[i], lip1_r[i + 1], inner_rows[i + 1][-1], inner_rows[i][-1]), ((0.12, v0), (0.12, v1), (0.24, v1), (0.24, v0)), c_rim, col_pre)
     for j in range(u_segs):
-        _new_uv_face(bm, uv_lay, (outer_rows[-1][j], outer_rows[-1][j + 1], inner_rows[-1][j + 1], inner_rows[-1][j]),
-                     ((0, 0), (1, 0), (1, 0.2), (0, 0.2)), rgba_shell_o, col_lay)
+        _new_uv_face(bm, uv_pre, (outer_rows[-1][j], outer_rows[-1][j + 1], inner_rows[-1][j + 1], inner_rows[-1][j]), ((0, 0), (1, 0), (1, 0.2), (0, 0.2)), c_sh_o, col_pre)
 
-    # Continuous phospholipid head/tail border wrapping up both cutaway edges of the bouton
-    for cut_ang in (a0, a1):
-        ca, sa = math.cos(cut_ang), math.sin(cut_ang)
-        for k in range(18):
-            t_p = k / 17.0
-            f_idx = t_p * (len(profile) - 2)
-            pi = min(len(profile) - 2, int(f_idx))
-            pf = f_idx - pi
-            r_p = profile[pi][0] * (1.0 - pf) + profile[pi + 1][0] * pf
-            y_p = profile[pi][1] * (1.0 - pf) + profile[pi + 1][1] * pf
-            if 0.34 < y_p < 1.32:
-                p_out = (r_p * ca, y_p, r_p * sa)
-                p_in = ((r_p - 0.068) * ca, y_p, (r_p - 0.068) * sa)
-                bm_add_sphere(bm, p_out, 0.022, segs=8, rings=6, hex_tint="#dfbe87")
-                bm_add_sphere(bm, p_in, 0.020, segs=8, rings=6, hex_tint="#dfbe87")
-                bm_add_tube(bm, [p_out, p_in], 0.0065, rings=5, cap_start=False, cap_end=False, hex_tint="#9e7f4e")
-
-    cav_sites = [(-0.52, 0.14), (0.52, 0.14)]
-    reuptake_sites = [(-0.78, -0.10), (0.78, -0.10)]
-    fusion_site = (0.0, 0.12)
-    z = -0.82
+    # Active-zone lipid bilayer: bake crisp front cutaway rows directly, export interior lattice for GPU instancing (< 18K verts!)
+    pre_gpu_lipids = []
+    z = -0.80
     row_idx = 0
     while z <= 0.42:
-        x = -0.88 + (0.036 if row_idx % 2 else 0.0)
-        while x <= 0.88:
-            if math.hypot(x, z) < 0.89 and z < 0.34 + 0.12 * abs(x):
-                skip = any(math.hypot(x - hx, z - hz) < 0.15 for hx, hz in cav_sites + reuptake_sites)
-                skip = skip or math.hypot(x - fusion_site[0], z - fusion_site[1]) < 0.21
+        x = -0.86 + (0.042 if row_idx % 2 else 0.0)
+        while x <= 0.86:
+            if math.hypot(x, z) < 0.88 and z < 0.34 + 0.12 * abs(x):
+                skip = any(math.hypot(x - hx, z - hz) < 0.165 for hx, hz in cav_sites + reuptake_sites)
+                # Fusion site hole radius 0.185 matches flared omega vesicle lip flush!
+                skip = skip or math.hypot(x - fusion_site[0], z - fusion_site[1]) < 0.185
                 if not skip:
-                    bm_add_sphere(bm, (x, 0.255, z), 0.029, segs=10, rings=7, hex_tint="#dfbe87")
-                    bm_add_sphere(bm, (x, 0.375, z), 0.027, segs=10, rings=7, hex_tint="#dfbe87")
-                    bm_add_tube(bm, [(x - 0.009, 0.280, z), (x - 0.009, 0.350, z)], 0.0075, rings=5, cap_start=False, cap_end=False, hex_tint="#a18250")
-                    bm_add_tube(bm, [(x + 0.011, 0.280, z), (x + 0.016, 0.315, z + 0.008), (x + 0.009, 0.350, z)], 0.0075, rings=5, cap_start=False, cap_end=False, hex_tint="#8d6e3f")
-            x += 0.072
-        z += 0.066
+                    # Leave clean front viewing windows for Cav channels AND the central omega fusion pore!
+                    front_notch = any(z > hz - 0.02 and abs(x - hx) < 0.14 for hx, hz in cav_sites)
+                    front_notch = front_notch or (z > fusion_site[1] - 0.02 and abs(x - fusion_site[0]) < 0.195)
+                    if not front_notch:
+                        if z >= 0.16 or abs(x) > 0.72:
+                            bm_add_sphere(bm, (x, pre_y_bot, z), 0.028, segs=9, rings=6, hex_tint="#e6c68f")
+                            bm_add_sphere(bm, (x, pre_y_top, z), 0.026, segs=9, rings=6, hex_tint="#e6c68f")
+                            bm_add_tube(bm, [(x - 0.008, pre_y_bot + 0.022, z), (x - 0.008, pre_y_top - 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#b3915a")
+                            bm_add_tube(bm, [(x + 0.010, pre_y_bot + 0.022, z), (x + 0.015, 0.5 * (pre_y_bot + pre_y_top), z + 0.007), (x + 0.008, pre_y_top - 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#9e7d4a")
+                        else:
+                            pre_gpu_lipids.extend([round(x, 4), round(pre_y_bot, 4), round(z, 4)])
+            x += 0.084
+        z += 0.074
         row_idx += 1
 
+    # Delicate trans-synaptic neurexin-neuroligin adhesion filaments spanning the cleft edges
+    for ax, az in ((-0.66, -0.26), (0.66, -0.26), (-0.22, -0.34), (0.24, -0.34)):
+        bm_add_tube(bm, [(ax, pre_y_bot, az), (ax + 0.015, 0.03, az + 0.01), (ax, post_y_top, az)], 0.008, rings=6, hex_tint="#9ec9b8")
+
     create_mesh_object("Presynaptic_terminal", bm,
-                       make_material("MatPreTerm", "#8ebfa8", kind="membrane", rough_min=0.26, rough_max=0.42, normal_strength=0.14),
-                       "Presynaptic terminal (Axon bouton)", "#8ebfa8", amp=0.05, freq=7.0, seed=1.0,
-                       extras={"pin_anchor": [-0.82, 0.62, 0.50]})
+                       make_material("MatPreTerm", "#8ec4ad", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
+                       "Presynaptic terminal (Axon bouton)", "#8ec4ad", amp=0.045, freq=7.0, seed=1.0,
+                       extras={"pre_lipid_instances": pre_gpu_lipids,
+                               "pin_anchor": [-0.82, 0.62, 0.48]})
 
-    # 2. Cristae Terminal Mitochondrion & Microtubule Rail
+    # 2. Rounded-Cristae Terminal Mitochondrion & Microtubule Rail
     bm = bmesh.new()
-    bm_add_cutaway_mitochondrion(bm, (0.48, 0.84, -0.06), (0.21, 0.115, 0.115), (0.22, 0.10, -0.42))
+    bm_add_cutaway_mitochondrion(bm, (0.48, 0.84, -0.08), (0.20, 0.11, 0.11), (0.22, 0.10, -0.42))
     create_mesh_object("Presynaptic_mitochondrion", bm,
-                       make_material("MatSynMito", "#d95d43", kind="organelle", rough_min=0.24, rough_max=0.42, normal_strength=0.28),
-                       "Terminal mitochondrion (ATP)", "#d95d43", amp=0.06, freq=12.0, seed=2.0,
-                       extras={"pin_anchor": [0.48, 0.85, 0.02]})
+                       make_material("MatSynMito", "#db664d", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.24),
+                       "Terminal mitochondrion (ATP)", "#db664d", amp=0.05, freq=12.0, seed=2.0,
+                       extras={"pin_anchor": [0.48, 0.85, 0.00]})
 
     bm = bmesh.new()
-    bm_add_tube(bm, catmull_rom([(-0.08, 1.40, -0.18), (-0.05, 1.06, -0.15), (-0.02, 0.72, -0.05), (0.04, 0.54, 0.02)], 6),
-                0.021, rings=10)
-    bm_add_tube(bm, catmull_rom([(-0.06, 1.12, -0.16), (-0.26, 0.88, -0.14), (-0.42, 0.70, -0.08)], 5),
-                0.015, rings=8)
+    bm_add_tube(bm, catmull_rom([(-0.08, 1.40, -0.20), (-0.05, 1.06, -0.17), (-0.02, 0.72, -0.07), (0.04, 0.54, 0.0)], 6), 0.020, rings=10, hex_tint="#9cd6c8")
+    bm_add_tube(bm, catmull_rom([(-0.06, 1.12, -0.18), (-0.26, 0.88, -0.16), (-0.42, 0.70, -0.10)], 5), 0.014, rings=8, hex_tint="#9cd6c8")
     create_mesh_object("Presynaptic_microtubule", bm,
-                       make_material("MatSynMT", "#9cd4c7", kind="myelin", rough_min=0.24, rough_max=0.38, normal_strength=0.20),
-                       "Microtubule transport rail", "#9cd4c7", amp=0.04, freq=10.0, seed=2.3,
-                       extras={"pin_anchor": [-0.04, 1.02, -0.12]})
+                       make_material("MatSynMT", "#9cd6c8", kind="myelin", rough_min=0.24, rough_max=0.36, normal_strength=0.16),
+                       "Microtubule transport rail", "#9cd6c8", amp=0.04, freq=10.0, seed=2.3,
+                       extras={"pin_anchor": [-0.04, 1.02, -0.14]})
 
-    # 3. Coiled Voltage-gated Ca2+ channels
-    bm = bmesh.new()
-    for cx, cz in cav_sites:
-        for ang_deg in (35, 125, 215, 305):
-            ang = math.radians(ang_deg)
-            bm_add_cryo_subunit_verts(bm, (cx, 0.31, cz), Vector((math.cos(ang), 0.0, math.sin(ang))),
-                                      0.25, pore_r=0.062, hel_r=0.014, twist_rad=0.58, selectivity_pinch=0.012, loop_bulge=0.016,
-                                      hex_pore="#4aa9ea", hex_vsd="#2b7cb5", hex_s4="#9ee3ff", hex_filter="#c4edff", morph_state=0.7)
-    create_mesh_object("Voltage_gated_Ca_channels", bm,
-                       make_material("MatCav", "#4aa9ea", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.22),
-                       "Voltage-gated Ca2+ channels", "#4aa9ea", amp=0.05, freq=10.0, seed=3.0,
-                       extras={"cav_sites": [round(v, 4) for p in cav_sites for v in p],
-                               "pin_anchor": [-0.52, 0.34, 0.22]})
+    # 3. Cryo-EM Morph-Opening Voltage-Gated Ca2+ Channels (prominently visible on active zone!)
+    def build_cav_mesh(bm_target, open_st):
+        for cx, cz in cav_sites:
+            bm_add_voltage_gated_channel(
+                bm_target, (cx, 0.255, cz), height=0.26, pore_r=0.048, outer_r=0.090, hel_r=0.013,
+                hex_body="#3692d4", hex_pore="#6bc0fa", hex_vsd="#256ea6", hex_s4="#b0ebff", hex_filter="#d6f4ff",
+                morph_state=open_st
+            )
+
+    bm_cav, cav_morph = build_dual_morph_coords(build_cav_mesh)
+    cav_obj = create_mesh_object("Voltage_gated_Ca_channels", bm_cav,
+                                 make_material("MatCav", "#52b2f2", kind="protein", rough_min=0.32, rough_max=0.48, normal_strength=0.20),
+                                 "Voltage-gated Ca2+ channels", "#52b2f2", amp=0.045, freq=10.0, seed=3.0,
+                                 extras={"cav_sites": [round(v, 4) for p in cav_sites for v in p],
+                                         "pin_anchor": [-0.50, 0.30, 0.24]})
+    apply_morph_target(cav_obj, "Activate", cav_morph)
 
     for idx, (cx, cz) in enumerate(cav_sites):
         bm = bmesh.new()
-        bm_add_ellipsoid(bm, (0.0, 0.0, 0.0), (0.040, 0.017, 0.040), u_segs=14, v_segs=10)
+        bm_add_torus(bm, (0.0, 0.0, 0.0), (0, 1, 0), 0.032, 0.012, maj_segs=14, min_segs=7, hex_tint="#8fd9ff")
         g = create_mesh_object(f"Cav_gate_{idx}", bm,
-                               make_material(f"MatCavG{idx}", "#89d6ff", kind="protein", rough_min=0.20, rough_max=0.34, normal_strength=0.18),
-                               "Ca2+ channel gate", "#89d6ff", amp=0.04, freq=12.0, seed=3.4,
-                               origin_offset=(cx, 0.20, cz), extras={"pin_anchor": [cx, 0.20, cz + 0.04]})
-        g.location = B((cx, 0.20, cz))
+                               make_material(f"MatCavG{idx}", "#8fd9ff", kind="protein", rough_min=0.26, rough_max=0.40, normal_strength=0.16),
+                               "Ca2+ channel gate", "#8fd9ff", amp=0.04, freq=12.0, seed=3.4,
+                               origin_offset=(cx, 0.16, cz), extras={"pin_anchor": [cx, 0.16, cz + 0.04]})
+        g.location = B((cx, 0.16, cz))
 
-    # 4. Detailed Double-Leaflet Reserve Vesicles + Smooth Omega Morph Vesicle + Prominent 4-Helix SNAREs
+    # 4. Double-Leaflet Reserve Vesicles + TRUE Double-Walled Seamless Omega-Pore Fusing Vesicle (FRESH UVs, CLOSED DOME, FLUSH LIP!)
     bm = bmesh.new()
-    res_ves = [(-0.42, 0.65, -0.06), (-0.18, 0.90, -0.22), (0.24, 0.68, -0.20), (-0.45, 0.96, -0.14)]
+    res_ves = [(-0.42, 0.65, -0.08), (-0.18, 0.90, -0.22), (0.24, 0.68, -0.20), (-0.45, 0.96, -0.14)]
     for vx, vy, vz in res_ves:
-        bm_add_cutaway_dome(bm, (vx, vy, vz), (0.122, 0.122, 0.122), thickness=0.022,
-                            cut_dir=(0.0, 0.0, 1.0), cut_dot=0.28, u_segs=28, v_segs=18,
-                            hex_outer="#d69464", hex_inner="#a16039")
-        # V-ATPase surface protein crown on vesicle membrane + lipid head rim markers
-        bm_add_ring_protein(bm, (vx - 0.08, vy + 0.09, vz - 0.03), (-0.6, 0.7, -0.2), 0.030, 0.010, 0.048, subunits=4, hex_tint="#f2c46b")
-        for q_off in ((-0.032, 0.025, 0.01), (0.028, 0.030, -0.01), (-0.015, -0.032, 0.02),
-                      (0.035, -0.020, 0.01), (0.002, 0.005, -0.025), (-0.042, -0.005, -0.02)):
-            bm_add_sphere(bm, (vx + q_off[0], vy + q_off[1], vz + q_off[2]), 0.018, segs=10, rings=8, hex_tint="#ffa26b")
-        bm_add_tube(bm, [(vx, vy + 0.11, vz), (vx * 0.4, vy + 0.14, -0.14)], 0.008, rings=6, hex_tint="#9ad1c4")
+        bm_add_cutaway_dome(bm, (vx, vy, vz), (0.120, 0.120, 0.120), thickness=0.022,
+                            cut_dir=(0.0, 0.0, 1.0), cut_dot=0.28, u_segs=26, v_segs=16,
+                            hex_outer="#de9c6a", hex_inner="#ad6b42", hex_rim="#f0ba8d")
+        bm_add_ring_protein(bm, (vx - 0.08, vy + 0.09, vz - 0.03), (-0.6, 0.7, -0.2), 0.028, 0.010, 0.045, subunits=4, hex_tint="#f5ca70", rings=6)
+        for q_off in ((-0.030, 0.024, 0.01), (0.026, 0.028, -0.01), (-0.015, -0.030, 0.02),
+                      (0.032, -0.020, 0.01), (0.002, 0.005, -0.024), (-0.040, -0.005, -0.02)):
+            bm_add_sphere(bm, (vx + q_off[0], vy + q_off[1], vz + q_off[2]), 0.017, segs=9, rings=7, hex_tint="#ffa870")
+        bm_add_tube(bm, [(vx, vy + 0.11, vz), (vx * 0.4, vy + 0.14, -0.16)], 0.0075, rings=6, hex_tint="#9ad6c8")
     create_mesh_object("Reserve_synaptic_vesicles", bm,
-                       make_material("MatVes", "#d69464", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
-                       "Reserve synaptic vesicles", "#d69464", amp=0.05, freq=9.0, seed=4.0,
-                       extras={"pin_anchor": [-0.42, 0.65, 0.06]})
+                       make_material("MatVes", "#de9c6a", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
+                       "Reserve synaptic vesicles", "#de9c6a", amp=0.045, freq=9.0, seed=4.0,
+                       extras={"pin_anchor": [-0.42, 0.65, 0.04]})
 
-    bm = bmesh.new()
-    f_segs, f_rings = 32, 22
-    fv_grid = []
     fx, fz = fusion_site
-    for i in range(f_rings + 1):
-        t = i / f_rings
-        row = []
-        for j in range(f_segs):
-            phi = math.radians(125) + math.radians(290) * j / (f_segs - 1)
-            theta = 0.22 + (math.pi - 0.30) * t
-            r = 0.130
-            px_v = fx + r * math.sin(theta) * math.cos(phi)
-            py_v = 0.44 - r * math.cos(theta)
-            pz_v = fz + r * math.sin(theta) * math.sin(phi)
-            row.append(bm.verts.new(B((px_v, py_v, pz_v))))
-        fv_grid.append(row)
-    for i in range(f_rings):
-        for j in range(f_segs - 1):
-            _new_uv_face(bm, uv_lay, (fv_grid[i][j], fv_grid[i][j + 1], fv_grid[i + 1][j + 1], fv_grid[i + 1][j]),
-                         ((j / f_segs, i / f_rings), ((j + 1) / f_segs, i / f_rings),
-                          ((j + 1) / f_segs, (i + 1) / f_rings), (j / f_segs, (i + 1) / f_rings)))
-    fusing = create_mesh_object("Fusing_synaptic_vesicle", bm,
-                                make_material("MatFusingVes", "#ebaa6a", kind="membrane", rough_min=0.24, rough_max=0.38, normal_strength=0.14),
-                                "Synaptic vesicle (Exocytosis)", "#ebaa6a", amp=0.05, freq=10.0, seed=4.5,
+
+    def build_fusing_vesicle(bm_target, exo_st):
+        """Double-walled smooth cutaway vesicle morphing seamlessly from closed docked sphere -> flush omega fusion pore!"""
+        uv_f = _uv_layer(bm_target)
+        col_f = _col_layer(bm_target)
+        co = _srgb_rgba("#eda868")
+        ci = _srgb_rgba("#b87542")
+        cr = _srgb_rgba("#f7c994")
+        u_seg, v_seg = 28, 18
+        phi0, phi1 = math.radians(130), math.radians(410)
+        thick = 0.022
+
+        def ves_pt(t, phi, is_inner):
+            # Basis (exo_st=0): closed spherical cutaway vesicle centered at (fx, 0.43, fz), r=0.125 (t=0 bottom, t=1 closed top pole!)
+            th_b = 0.06 + (math.pi - 0.12) * t
+            rb = (0.125 - thick) if is_inner else 0.125
+            pb = Vector((fx + rb * math.sin(th_b) * math.cos(phi),
+                         0.43 - rb * math.cos(th_b),
+                         fz + rb * math.sin(th_b) * math.sin(phi)))
+            # Exocytosis (exo_st=1): continuous omega-shaped flask whose flared bottom rim joins flush at y=pre_y_bot, r=0.192
+            # while its upper dome stays smoothly CLOSED at top!
+            if t < 0.28:
+                u_fl = t / 0.28
+                r_om = 0.192 - 0.105 * (u_fl ** 0.72)  # Flares out smoothly to 0.192 meeting active zone lipid hole (0.185)!
+                y_om = pre_y_bot + 0.095 * u_fl
+            else:
+                u_dm = (t - 0.28) / 0.72
+                th_d = 0.48 + (math.pi - 0.54) * u_dm
+                r_om = 0.118 * math.sin(th_d) + 0.040 * (1.0 - u_dm) ** 2
+                y_om = 0.365 - 0.115 * math.cos(th_d)
+            r_use = max(0.008, r_om - (thick if is_inner else 0.0))
+            y_use = y_om + (thick * 0.6 * (1.0 - t) if is_inner else 0.0)
+            pm = Vector((fx + r_use * math.cos(phi), y_use, fz + r_use * math.sin(phi)))
+            return pb.lerp(pm, exo_st)
+
+        o_rows, i_rows = [], []
+        for i in range(v_seg + 1):
+            t = i / v_seg
+            orow, irow = [], []
+            for j in range(u_seg + 1):
+                phi = phi0 + (phi1 - phi0) * (j / u_seg)
+                orow.append(bm_target.verts.new(B(ves_pt(t, phi, False))))
+                irow.append(bm_target.verts.new(B(ves_pt(t, phi, True))))
+            o_rows.append(orow)
+            i_rows.append(irow)
+
+        for i in range(v_seg):
+            v0, v1 = i / v_seg, (i + 1) / v_seg
+            for j in range(u_seg):
+                u0, u1 = j / u_seg, (j + 1) / u_seg
+                _new_uv_face(bm_target, uv_f, (o_rows[i][j], o_rows[i][j + 1], o_rows[i + 1][j + 1], o_rows[i + 1][j]),
+                             ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), co, col_f)
+                _new_uv_face(bm_target, uv_f, (i_rows[i][j], i_rows[i + 1][j], i_rows[i + 1][j + 1], i_rows[i][j + 1]),
+                             ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), ci, col_f)
+            # Double-walled cutaway side edges
+            _new_uv_face(bm_target, uv_f, (o_rows[i][0], i_rows[i][0], i_rows[i + 1][0], o_rows[i + 1][0]),
+                         ((0, v0), (0.2, v0), (0.2, v1), (0, v1)), cr, col_f)
+            _new_uv_face(bm_target, uv_f, (o_rows[i][-1], o_rows[i + 1][-1], i_rows[i + 1][-1], i_rows[i][-1]),
+                         ((0, v0), (0, v1), (0.2, v1), (0.2, v0)), cr, col_f)
+        # Bottom fusion lip & smoothly closed top crown pole (ZERO open chimney!)
+        top_o = bm_target.verts.new(B(Vector((fx, 0.555 * (1 - exo_st) + 0.480 * exo_st, fz))))
+        top_i = bm_target.verts.new(B(Vector((fx, (0.555 - thick) * (1 - exo_st) + (0.480 - thick) * exo_st, fz))))
+        for j in range(u_seg):
+            _new_uv_face(bm_target, uv_f, (o_rows[0][j], i_rows[0][j], i_rows[0][j + 1], o_rows[0][j + 1]), ((0, 0), (0, 0.2), (1, 0.2), (1, 0)), cr, col_f)
+            _new_uv_face(bm_target, uv_f, (o_rows[-1][j], o_rows[-1][j + 1], top_o), ((0, 0.95), (1, 0.95), (0.5, 1.0)), co, col_f)
+            _new_uv_face(bm_target, uv_f, (i_rows[-1][j + 1], i_rows[-1][j], top_i), ((1, 0.95), (0, 0.95), (0.5, 1.0)), ci, col_f)
+        # Close cutaway side rim right up to top pole (zero tiny V-slit!)
+        _new_uv_face(bm_target, uv_f, (o_rows[-1][0], i_rows[-1][0], top_i, top_o), ((0, 0.95), (0.2, 0.95), (0.2, 1.0), (0, 1.0)), cr, col_f)
+        _new_uv_face(bm_target, uv_f, (o_rows[-1][-1], top_o, top_i, i_rows[-1][-1]), ((0, 0.95), (0, 1.0), (0.2, 1.0), (0.2, 0.95)), cr, col_f)
+
+    bm_fus, fus_morph = build_dual_morph_coords(build_fusing_vesicle)
+    fusing = create_mesh_object("Fusing_synaptic_vesicle", bm_fus,
+                                make_material("MatFusingVes", "#eda868", kind="membrane", rough_min=0.24, rough_max=0.38, normal_strength=0.14),
+                                "Synaptic vesicle (Exocytosis)", "#eda868", amp=0.045, freq=10.0, seed=4.5,
                                 snap_anchor=False,
-                                extras={"fusion_site": [fx, 0.26, fz],
-                                        "pin_anchor": [fx - 0.11, 0.48, fz + 0.08],
-                                        "pin_anchor_morph": [fx - 0.13, 0.34, fz + 0.09]})
-    fusing.shape_key_add(name="Basis", from_mix=False)
-    exo_key = fusing.shape_key_add(name="Exocytosis", from_mix=False)
-    for i in range(f_rings + 1):
-        t = i / f_rings
-        for j in range(f_segs):
-            v_idx = i * f_segs + j
-            phi = math.radians(125) + math.radians(290) * j / (f_segs - 1)
-            neck = 0.13 + 0.09 * ((1.0 - t) ** 2.4)
-            py_v = 0.255 + 0.205 * (t ** 0.85)
-            px_v = fx + neck * math.cos(phi) * (0.48 + 0.52 * math.sin(min(math.pi, t * math.pi + 0.45)))
-            pz_v = fz + neck * math.sin(phi) * (0.48 + 0.52 * math.sin(min(math.pi, t * math.pi + 0.45)))
-            exo_key.data[v_idx].co = B((px_v, py_v, pz_v))
+                                extras={"fusion_site": [fx, pre_y_bot, fz],
+                                        "pin_anchor": [fx - 0.11, 0.46, fz + 0.08],
+                                        "pin_anchor_morph": [fx - 0.13, 0.32, fz + 0.09]})
+    apply_morph_target(fusing, "Exocytosis", fus_morph)
 
-    # Exposed Multi-Subunit 4-Helix SNARE Bundles + Bilobed C2AB Synaptotagmin Sensors
-    bm = bmesh.new()
+    # Origin-Centered Morph-Zippering 4-Helix SNARE Bundles + Bilobed Synaptotagmin C2AB Sensors!
     synaptotagmin_sites = []
-    snare_colors = ("#e07e6b", "#92d48a", "#6bb87a", "#ebbf65")
-    for sx in (-0.16, 0.16):
-        for hi, helix_off in enumerate((0.0, 1.57, 3.14, 4.71)):
-            pts = [
-                (fx + sx + 0.028 * math.cos(k * 0.85 + helix_off),
-                 0.27 + 0.19 * (k / 11.0),
-                 fz + 0.028 * math.sin(k * 0.85 + helix_off))
-                for k in range(12)
-            ]
-            bm_add_tube(bm, pts, 0.0115, rings=8, hex_tint=snare_colors[hi])
-        # Prominent twin C2A / C2B synaptotagmin calcium-sensor domains perched right inside cleft opening
-        st_pos = (fx + sx * 1.15, 0.295, fz + 0.045)
-        synaptotagmin_sites.extend(round(v, 4) for v in st_pos)
-        bm_add_ellipsoid(bm, st_pos, (0.036, 0.030, 0.028), u_segs=14, v_segs=10, hex_tint="#b6f09e")
-        bm_add_ellipsoid(bm, (st_pos[0] * 0.88, st_pos[1] - 0.036, st_pos[2] + 0.015), (0.028, 0.026, 0.024), u_segs=12, v_segs=8, hex_tint="#8de08b")
-    create_mesh_object("SNARE_complexes", bm,
-                       make_material("MatSNARE", "#92d48a", kind="protein", rough_min=0.24, rough_max=0.38, normal_strength=0.20),
-                       "SNARE fusion proteins & synaptotagmin", "#92d48a", amp=0.05, freq=12.0, seed=4.9,
-                       extras={"synaptotagmin_sites": synaptotagmin_sites,
-                               "pin_anchor": [fx + 0.17, 0.34, fz + 0.06]})
 
-    # 5. Reuptake Transporters, ColQ-Stalked Tetrameric Cleft Enzymes & Feathered Astrocytic Leaf
+    def build_snare_mesh(bm_target, zip_st):
+        snare_colors = ("#e88470", "#95db8c", "#6ec280", "#f0c66c")
+        for sx in (-0.16, 0.16):
+            for hi, helix_off in enumerate((0.0, 1.57, 3.14, 4.71)):
+                pts = []
+                for k in range(12):
+                    t = k / 11.0
+                    # Uncoiled upright trans-SNARE (zip=0) -> tightly coiled horizontal cis-SNARE pulling vesicle down (zip=1)!
+                    r_coil = 0.026 * (1.0 - 0.25 * zip_st)
+                    x_pull = sx * (1.0 + 0.14 * zip_st) + (0.045 * (-1 if sx > 0 else 1) * t * (1.0 - zip_st))
+                    y_h = (0.18 * t) * (1.0 - 0.45 * zip_st) + 0.01
+                    a = k * (0.78 + 0.35 * zip_st) + helix_off
+                    pts.append((x_pull + r_coil * math.cos(a), y_h, 0.01 + r_coil * math.sin(a)))
+                bm_add_tube(bm_target, pts, 0.0105, rings=8, hex_tint=snare_colors[hi])
+            # Bilobed C2A/C2B Synaptotagmin Ca2+ sensor swinging inward onto the active zone upon Ca2+ binding
+            st_x = sx * (1.12 - 0.12 * zip_st)
+            st_y = 0.035 - 0.022 * zip_st
+            st_z = 0.055 - 0.015 * zip_st
+            bm_add_ellipsoid(bm_target, (st_x, st_y, st_z), (0.034, 0.028, 0.026), u_segs=12, v_segs=8, hex_tint="#bdf5a4")
+            bm_add_ellipsoid(bm_target, (st_x * 0.88, st_y - 0.032, st_z + 0.012), (0.026, 0.024, 0.022), u_segs=10, v_segs=7, hex_tint="#8fe38e")
+
+    for sx in (-0.16, 0.16):
+        synaptotagmin_sites.extend([round(fx + sx * 1.12, 4), round(pre_y_bot + 0.05, 4), round(fz + 0.055, 4)])
+
+    bm_sn, sn_morph = build_dual_morph_coords(build_snare_mesh)
+    snare_obj = create_mesh_object("SNARE_complexes", bm_sn,
+                                   make_material("MatSNARE", "#95db8c", kind="protein", rough_min=0.28, rough_max=0.42, normal_strength=0.18),
+                                   "SNARE fusion proteins & synaptotagmin", "#95db8c", amp=0.045, freq=12.0, seed=4.9,
+                                   origin_offset=(fx, pre_y_bot + 0.02, fz),
+                                   extras={"synaptotagmin_sites": synaptotagmin_sites,
+                                           "pin_anchor": [fx + 0.18, pre_y_bot + 0.08, fz + 0.06]})
+    snare_obj.location = B((fx, pre_y_bot + 0.02, fz))
+    apply_morph_target(snare_obj, "Zipper", sn_morph)
+
+    # 5. Reuptake Transporters, Globular Tetrameric Cleft Enzymes & Thin Organic Perisynaptic Astrocytic Leaf
     bm = bmesh.new()
     for rx, rz in reuptake_sites:
-        bm_add_ring_protein(bm, (rx, 0.31, rz), (0, 1, 0), 0.104, 0.034, 0.25, subunits=4, bulge=0.18)
+        bm_add_cryo_barrel_envelope(bm, (rx, 0.255, rz), height=0.24, outer_r=0.092, inner_r=0.038,
+                                    arc=1.45 * math.pi, ang_center=-0.5 * math.pi, v_segs=8, u_segs=16,
+                                    hex_outer="#967ad9", hex_inner="#c2adf7", hex_cut="#ab91eb")
     create_mesh_object("Presynaptic_reuptake_transporters", bm,
-                       make_material("MatReuptake", "#a387e0", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.22),
-                       "Presynaptic reuptake transporters", "#a387e0", amp=0.05, freq=10.0, seed=5.2,
+                       make_material("MatReuptake", "#a88ce6", kind="protein", rough_min=0.32, rough_max=0.46, normal_strength=0.20),
+                       "Presynaptic reuptake transporters", "#a88ce6", amp=0.045, freq=10.0, seed=5.2,
                        extras={"reuptake_sites": [round(v, 4) for p in reuptake_sites for v in p],
-                               "pin_anchor": [-0.78, 0.34, -0.02]})
+                               "pin_anchor": [-0.74, 0.28, 0.01]})
 
-    # Authentic ColQ collagen-stalked 4-subunit tetrameric cleft enzymes (replaces single pink spheres)
+    # Globular bilobed catalytic cleft hydrolase tetramers tethered by twisted triple-helix ColQ stalks
     bm = bmesh.new()
-    enzyme_pos = [(-0.26, -0.05, 0.15), (0.28, -0.05, 0.12), (-0.12, -0.06, -0.15)]
+    enzyme_pos = [(-0.24, 0.01, 0.16), (0.26, 0.01, 0.13), (-0.10, 0.00, -0.14)]
     for ex, ey, ez in enzyme_pos:
-        stalk_pts = catmull_rom([(ex, -0.22, ez), (ex + 0.015, -0.14, ez + 0.01), (ex, ey - 0.01, ez)], 5)
-        bm_add_tube(bm, stalk_pts, lambda t: 0.0085 + 0.003 * math.sin(t * 9.0), rings=7, hex_tint="#a66480")
-        for sub_ang in (0.0, 1.57, 3.14, 4.71):
-            sx_e = ex + 0.026 * math.cos(sub_ang)
-            sz_e = ez + 0.026 * math.sin(sub_ang)
-            bm_add_ellipsoid(bm, (sx_e, ey + 0.006 * math.sin(sub_ang * 2), sz_e),
-                             (0.028, 0.024, 0.026), u_segs=12, v_segs=8, noise_amp=0.14, seed=sub_ang + ex * 5,
-                             hex_tint="#e682a4" if sub_ang < 3.0 else "#c76186")
+        bm_add_helix_coil(bm, (ex, post_y_top + 0.01, ez), (ex, ey - 0.02, ez),
+                          coil_r=0.007, wire_r=0.006, turns=2.5, steps=14, rings=6, hex_tint="#b56e8c")
+        for sub_ang in (0.3, 1.87, 3.44, 5.01):
+            sx_e = ex + 0.024 * math.cos(sub_ang)
+            sz_e = ez + 0.024 * math.sin(sub_ang)
+            bm_add_ellipsoid(bm, (sx_e, ey + 0.005 * math.sin(sub_ang * 2), sz_e),
+                             (0.028, 0.022, 0.025), u_segs=10, v_segs=7, noise_amp=0.14, seed=sub_ang + ex * 5,
+                             hex_tint="#eb88aa" if sub_ang < 3.0 else "#cf688d")
     create_mesh_object("Cleft_enzymes", bm,
-                       make_material("MatEnzymes", "#de789a", kind="protein", rough_min=0.24, rough_max=0.40, normal_strength=0.22),
-                       "Synaptic cleft degradative enzymes", "#de789a", amp=0.06, freq=12.0, seed=5.8,
+                       make_material("MatEnzymes", "#e37fa2", kind="protein", rough_min=0.32, rough_max=0.48, normal_strength=0.20),
+                       "Synaptic cleft degradative enzymes", "#e37fa2", amp=0.05, freq=12.0, seed=5.8,
                        extras={"enzyme_sites": [round(v, 4) for p in enzyme_pos for v in p],
-                               "pin_anchor": [-0.26, -0.04, 0.17]})
+                               "pin_anchor": [-0.24, 0.02, 0.18]})
 
-    # Organic tapered Perisynaptic Astrocytic Leaf (PAP) cradling right cleft with trimeric EAAT bowls
+    # Thin, organic cupped Perisynaptic Astrocytic Leaf (PAP) cradling right cleft margin (ZERO pinch crease!)
     bm = bmesh.new()
-    astro_pts = catmull_rom([(1.24, -0.56, -0.28), (1.05, -0.20, -0.10), (0.98, 0.05, -0.02),
-                             (1.06, 0.30, -0.10), (1.28, 0.60, -0.28)], 9)
-    bm_add_ribbon_sheet(bm, astro_pts, lambda t: Vector((0.92, 0.0, 0.38)), half_height=0.24, thickness=0.13,
-                        end_taper=0.06, hex_tint="#5daec0")
-    bm_add_tube(bm, catmull_rom([(1.08, 0.32, -0.10), (1.18, 0.50, -0.18), (1.30, 0.66, -0.28)], 5),
-                lambda t: 0.036 * (1.0 - 0.72 * t) + 0.008, rings=9, hex_tint="#519fb0")
-    bm_add_tube(bm, catmull_rom([(1.06, -0.22, -0.10), (1.16, -0.44, -0.18), (1.28, -0.60, -0.28)], 5),
-                lambda t: 0.036 * (1.0 - 0.72 * t) + 0.008, rings=9, hex_tint="#519fb0")
-    eaat_sites = [(0.92, -0.02, 0.04), (0.93, 0.14, -0.04), (0.92, -0.14, -0.04)]
+    astro_pts = catmull_rom([(1.20, -0.50, -0.22), (1.02, -0.18, -0.06), (0.94, 0.04, 0.02),
+                             (1.02, 0.28, -0.06), (1.22, 0.56, -0.22)], 9)
+    bm_add_organic_cisterna(bm, astro_pts, lambda t: Vector((0.92, 0.0, 0.36)),
+                            half_height=0.22, thickness=0.078, end_taper=0.18, hex_tint="#64b8c9", profile_pts=10)
+    # Delicate branching astrocyte end-foot tendrils
+    for root_p, tip_p in (((1.04, 0.28, -0.06), (1.28, 0.62, -0.24)),
+                          ((1.02, -0.18, -0.06), (1.26, -0.54, -0.24)),
+                          ((0.98, 0.10, -0.02), (1.22, 0.16, -0.26))):
+        bm_add_tube(bm, catmull_rom([root_p, Vector(root_p).lerp(Vector(tip_p), 0.5) + Vector((0.04, 0.0, 0.04)), tip_p], 5),
+                    lambda t: 0.032 * (1.0 - 0.72 * t) + 0.008, rings=8, hex_tint="#56a7b8")
+    eaat_sites = [(0.89, 0.02, 0.06), (0.91, 0.15, -0.02), (0.90, -0.11, -0.02)]
     for ex, ey, ez in eaat_sites:
-        bm_add_ring_protein(bm, (ex, ey, ez), (-1, 0, 0.25), 0.068, 0.020, 0.13, subunits=3, bulge=0.18, hex_tint="#95ecf7")
+        bm_add_ring_protein(bm, (ex, ey, ez), (-1, 0, 0.25), 0.062, 0.020, 0.11, subunits=3, bulge=0.18, hex_tint="#9ef2fc", rings=7)
     create_mesh_object("Astrocytic_process", bm,
-                       make_material("MatAstrocyte", "#67b7c4", kind="membrane", rough_min=0.26, rough_max=0.42, normal_strength=0.15),
-                       "Astrocytic process (EAAT clearance)", "#67b7c4", amp=0.05, freq=8.0, seed=6.2,
+                       make_material("MatAstrocyte", "#6ec0cf", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
+                       "Astrocytic process (EAAT clearance)", "#6ec0cf", amp=0.045, freq=8.0, seed=6.2,
                        extras={"eaat_sites": [round(v, 4) for p in eaat_sites for v in p],
-                               "pin_anchor": [1.04, 0.18, 0.02]})
+                               "pin_anchor": [0.99, 0.18, 0.05]})
 
-    # 6. Postsynaptic Dendritic Spine Shell + Continuous Rim Cross-Section Lipids
-    receptor_sites = [(-0.38, 0.08), (0.02, 0.14), (0.42, 0.06)]
+    # 6. Continuous Double-Leaflet Postsynaptic Dendritic Spine + PSD-95 / Actin Cytoskeleton Web
     bm = bmesh.new()
-    uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm)
-    rgba_sp_o = (*hex_to_linear("#6fa695"), 1.0)
-    rgba_sp_i = (*hex_to_linear("#8fc2b1"), 1.0)
-    spine_prof = [(0.94, -0.22), (0.98, -0.34), (0.82, -0.52), (0.50, -0.68), (0.34, -0.86), (0.32, -1.12)]
-    s_out, s_in = [], []
-    sa0, sa1, su = math.radians(130), math.radians(410), 48
+    uv_post = _uv_layer(bm)
+    col_post = _col_layer(bm)
+    c_sp_o = _srgb_rgba("#76b09e")
+    c_sp_i = _srgb_rgba("#96ccb9")
+    spine_prof = [(0.94, post_y_top), (0.98, -0.26), (0.82, -0.46), (0.50, -0.64), (0.34, -0.84), (0.32, -1.08)]
+    s_out, s_in, sp_lip0, sp_lip1 = [], [], [], []
+    sa0, sa1, su = math.radians(130), math.radians(410), 44
     for r_val, y_val in spine_prof:
         orow, irow = [], []
         for j in range(su + 1):
@@ -1881,122 +2361,124 @@ def build_chemical_synapse():
             ca, sa = math.cos(ang), math.sin(ang)
             orow.append(bm.verts.new(B((r_val * ca, y_val, r_val * sa))))
             irow.append(bm.verts.new(B(((r_val - 0.060) * ca, y_val, (r_val - 0.060) * sa))))
+        r_m = r_val - 0.030
+        sp_lip0.append(bm.verts.new(B((r_m * math.cos(sa0 - 0.04), y_val, r_m * math.sin(sa0 - 0.04)))))
+        sp_lip1.append(bm.verts.new(B((r_m * math.cos(sa1 + 0.04), y_val, r_m * math.sin(sa1 + 0.04)))))
         s_out.append(orow)
         s_in.append(irow)
     for i in range(len(spine_prof) - 1):
         v0, v1 = i / (len(spine_prof) - 1), (i + 1) / (len(spine_prof) - 1)
         for j in range(su):
             u0, u1 = j / su, (j + 1) / su
-            _new_uv_face(bm, uv_lay, (s_out[i][j], s_out[i + 1][j], s_out[i + 1][j + 1], s_out[i][j + 1]),
-                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), rgba_sp_o, col_lay)
-            _new_uv_face(bm, uv_lay, (s_in[i][j], s_in[i][j + 1], s_in[i + 1][j + 1], s_in[i + 1][j]),
-                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), rgba_sp_i, col_lay)
-        _new_uv_face(bm, uv_lay, (s_out[i][0], s_out[i + 1][0], s_in[i + 1][0], s_in[i][0]),
-                     ((0, v0), (0, v1), (0.2, v1), (0.2, v0)), rgba_sp_o, col_lay)
-        _new_uv_face(bm, uv_lay, (s_out[i][-1], s_in[i][-1], s_in[i + 1][-1], s_out[i + 1][-1]),
-                     ((0, v0), (0.2, v0), (0.2, v1), (0, v1)), rgba_sp_o, col_lay)
+            _new_uv_face(bm, uv_post, (s_out[i][j], s_out[i + 1][j], s_out[i + 1][j + 1], s_out[i][j + 1]),
+                         ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), c_sp_o, col_post)
+            _new_uv_face(bm, uv_post, (s_in[i][j], s_in[i][j + 1], s_in[i + 1][j + 1], s_in[i + 1][j]),
+                         ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), c_sp_i, col_post)
+        _new_uv_face(bm, uv_post, (s_out[i][0], s_out[i + 1][0], sp_lip0[i + 1], sp_lip0[i]), ((0, v0), (0, v1), (0.12, v1), (0.12, v0)), c_rim, col_post)
+        _new_uv_face(bm, uv_post, (sp_lip0[i], sp_lip0[i + 1], s_in[i + 1][0], s_in[i][0]), ((0.12, v0), (0.12, v1), (0.24, v1), (0.24, v0)), c_rim, col_post)
+        _new_uv_face(bm, uv_post, (s_out[i][-1], sp_lip1[i], sp_lip1[i + 1], s_out[i + 1][-1]), ((0, v0), (0.12, v0), (0.12, v1), (0, v1)), c_rim, col_post)
+        _new_uv_face(bm, uv_post, (sp_lip1[i], s_in[i][-1], s_in[i + 1][-1], sp_lip1[i + 1]), ((0.12, v0), (0.24, v0), (0.24, v1), (0.12, v1)), c_rim, col_post)
     for j in range(su):
-        _new_uv_face(bm, uv_lay, (s_out[0][j], s_out[0][j + 1], s_in[0][j + 1], s_in[0][j]),
-                     ((0, 0), (1, 0), (1, 0.2), (0, 0.2)), rgba_sp_o, col_lay)
-        _new_uv_face(bm, uv_lay, (s_out[-1][j], s_in[-1][j], s_in[-1][j + 1], s_out[-1][j + 1]),
-                     ((0, 0), (0, 0.2), (1, 0.2), (1, 0)), rgba_sp_o, col_lay)
+        _new_uv_face(bm, uv_post, (s_out[0][j], s_out[0][j + 1], s_in[0][j + 1], s_in[0][j]), ((0, 0), (1, 0), (1, 0.2), (0, 0.2)), c_rim, col_post)
+        _new_uv_face(bm, uv_post, (s_out[-1][j], s_in[-1][j], s_in[-1][j + 1], s_out[-1][j + 1]), ((0, 0), (0, 0.2), (1, 0.2), (1, 0)), c_sp_o, col_post)
 
-    for cut_ang in (sa0, sa1):
-        ca, sa = math.cos(cut_ang), math.sin(cut_ang)
-        for k in range(15):
-            t_p = k / 14.0
-            f_idx = t_p * (len(spine_prof) - 2)
-            pi = min(len(spine_prof) - 2, int(f_idx))
-            pf = f_idx - pi
-            r_p = spine_prof[pi][0] * (1.0 - pf) + spine_prof[pi + 1][0] * pf
-            y_p = spine_prof[pi][1] * (1.0 - pf) + spine_prof[pi + 1][1] * pf
-            if -0.95 < y_p < -0.25:
-                p_out = (r_p * ca, y_p, r_p * sa)
-                p_in = ((r_p - 0.060) * ca, y_p, (r_p - 0.060) * sa)
-                bm_add_sphere(bm, p_out, 0.021, segs=8, rings=6, hex_tint="#dfbe87")
-                bm_add_sphere(bm, p_in, 0.019, segs=8, rings=6, hex_tint="#dfbe87")
-                bm_add_tube(bm, [p_out, p_in], 0.0065, rings=5, cap_start=False, cap_end=False, hex_tint="#9e7f4e")
-
-    z = -0.84
+    post_gpu_lipids = []
+    z = -0.82
     row_idx = 0
     while z <= 0.42:
-        x = -0.88 + (0.036 if row_idx % 2 else 0.0)
-        while x <= 0.88:
-            if math.hypot(x, z) < 0.90 and z < 0.34 + 0.12 * abs(x):
-                if not any(math.hypot(x - rx, z - rz) < 0.155 for rx, rz in receptor_sites):
-                    bm_add_sphere(bm, (x, -0.22, z), 0.029, segs=10, rings=7, hex_tint="#dfbe87")
-                    bm_add_sphere(bm, (x, -0.34, z), 0.027, segs=10, rings=7, hex_tint="#dfbe87")
-                    bm_add_tube(bm, [(x - 0.009, -0.245, z), (x - 0.009, -0.315, z)], 0.0075, rings=5, cap_start=False, cap_end=False, hex_tint="#a18250")
-                    bm_add_tube(bm, [(x + 0.011, -0.245, z), (x + 0.016, -0.280, z + 0.008), (x + 0.009, -0.315, z)], 0.0075, rings=5, cap_start=False, cap_end=False, hex_tint="#8d6e3f")
-            x += 0.072
-        z += 0.066
+        x = -0.86 + (0.042 if row_idx % 2 else 0.0)
+        while x <= 0.86:
+            if math.hypot(x, z) < 0.89 and z < 0.34 + 0.12 * abs(x):
+                rec_notch = any(z > rz - 0.02 and abs(x - rx) < 0.13 for rx, rz in receptor_sites)
+                if not any(math.hypot(x - rx, z - rz) < 0.165 for rx, rz in receptor_sites) and not rec_notch:
+                    if z >= 0.16 or abs(x) > 0.72:
+                        bm_add_sphere(bm, (x, post_y_top, z), 0.028, segs=9, rings=6, hex_tint="#e6c68f")
+                        bm_add_sphere(bm, (x, post_y_bot, z), 0.026, segs=9, rings=6, hex_tint="#e6c68f")
+                        bm_add_tube(bm, [(x - 0.008, post_y_top - 0.022, z), (x - 0.008, post_y_bot + 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#b3915a")
+                        bm_add_tube(bm, [(x + 0.010, post_y_top - 0.022, z), (x + 0.015, 0.5 * (post_y_top + post_y_bot), z + 0.007), (x + 0.008, post_y_bot + 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#9e7d4a")
+                    else:
+                        post_gpu_lipids.extend([round(x, 4), round(post_y_top, 4), round(z, 4)])
+            x += 0.084
+        z += 0.074
         row_idx += 1
     create_mesh_object("Postsynaptic_membrane", bm,
-                       make_material("MatPostMem", "#7db8a5", kind="membrane", rough_min=0.26, rough_max=0.42, normal_strength=0.14),
-                       "Postsynaptic dendritic membrane", "#7db8a5", amp=0.05, freq=8.0, seed=6.0,
-                       extras={"pin_anchor": [-0.62, -0.22, 0.34]})
+                       make_material("MatPostMem", "#82bda9", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
+                       "Postsynaptic dendritic membrane", "#82bda9", amp=0.045, freq=8.0, seed=6.0,
+                       extras={"post_lipid_instances": post_gpu_lipids,
+                               "pin_anchor": [-0.62, post_y_top, 0.34]})
 
+    # Enriched PSD-95 scaffold + branching filamentous actin cytoskeleton + spine apparatus
     bm = bmesh.new()
-    bm_add_ellipsoid(bm, (0.0, -0.39, 0.04), (0.64, 0.055, 0.44), u_segs=28, v_segs=14, noise_amp=0.14, seed=6.5, hex_tint="#5d7b94")
+    bm_add_ellipsoid(bm, (0.0, -0.32, 0.04), (0.64, 0.052, 0.44), u_segs=24, v_segs=12, noise_amp=0.12, seed=6.5, hex_tint="#6c8ba6")
     for rx, rz in receptor_sites:
-        bm_add_tube(bm, [(rx, -0.32, rz), (rx * 0.92, -0.39, rz)], 0.022, rings=8, hex_tint="#8aa8c2")
-    for ax in (-0.32, -0.10, 0.12, 0.34):
-        bm_add_tube(bm, catmull_rom([(ax, -0.41, 0.02), (ax * 0.65, -0.72, 0.0), (ax * 0.32, -1.06, -0.04)], 5), 0.014, rings=7, hex_tint="#7c9cb8")
+        bm_add_tube(bm, [(rx, -0.25, rz), (rx * 0.92, -0.32, rz)], 0.022, rings=8, hex_tint="#98b8d4")
+    for ax in (-0.34, -0.11, 0.12, 0.35):
+        bm_add_tube(bm, catmull_rom([(ax, -0.34, 0.02), (ax * 0.65, -0.66, 0.0), (ax * 0.30, -1.02, -0.04)], 5), 0.013, rings=7, hex_tint="#8aaac7")
+    # Smooth ER spine apparatus folded cisternae tucked in lower spine neck
+    for sy in (-0.64, -0.74):
+        bm_add_organic_cisterna(bm, [(-0.18, sy, -0.10), (0.0, sy + 0.02, -0.14), (0.18, sy, -0.10)],
+                                lambda t: Vector((0, 0, 1)), half_height=0.028, thickness=0.018, end_taper=0.4,
+                                hex_tint="#7a9eb8", profile_pts=8)
     create_mesh_object("Postsynaptic_density", bm,
-                       make_material("MatPSD", "#67859e", kind="organelle", rough_min=0.32, rough_max=0.50, normal_strength=0.32),
-                       "Postsynaptic density (PSD) & actin scaffold", "#67859e", amp=0.06, freq=12.0, seed=6.7,
-                       extras={"pin_anchor": [-0.28, -0.42, 0.34]})
+                       make_material("MatPSD", "#7695b0", kind="organelle", rough_min=0.34, rough_max=0.50, normal_strength=0.26),
+                       "Postsynaptic density (PSD) & actin scaffold", "#7695b0", amp=0.05, freq=12.0, seed=6.7,
+                       extras={"pin_anchor": [-0.28, -0.35, 0.34]})
 
-    # 7. Bilobed Clamshell-Closing Receptors (Open morph closes outer LBD petals onto agonist & twists pore iris open!)
+    # 7. Authentic Tetrameric Y-Shaped Clamshell-Closing Ionotropic Receptors (NO flat celery stalks!)
     for idx, (rx, rz) in enumerate(receptor_sites):
         def build_receptor_mesh(bm_target, open_st):
-            uv_r = _uv_layer(bm_target)
-            col_r = _col_layer(bm_target)
-            rgba_rec = (*hex_to_linear("#54c99b"), 1.0)
-            rgba_cleft = (*hex_to_linear("#a6f5cf"), 1.0)
-            sub_segs = 5
-            for s in range(sub_segs):
-                ang = 2 * math.pi * s / sub_segs + open_st * 0.16
-                dir_r = Vector((math.cos(ang), 0.0, math.sin(ang)))
-                perp = Vector((-math.sin(ang), 0.0, math.cos(ang)))
-                s_ring = []
-                for k in range(11):
-                    t = k / 10.0
-                    y = -0.37 + 0.30 * t
-                    # Lower M2 pore dilates strongly (+0.046) while upper clamshell petal closes inward (-0.024) around agonist!
-                    clamshell = (0.042 - 0.018 * open_st) * math.exp(-((t - 0.86) ** 2) / 0.022)
-                    pore_twist = open_st * 0.046 * (1.0 - max(0.0, (t - 0.65) / 0.35))
-                    base_r = 0.056 + clamshell + pore_twist + (0.015 if t > 0.55 else 0.0)
-                    p_ring = []
-                    p_segs = 12
-                    for p_ang in range(p_segs):
-                        pa = 2 * math.pi * p_ang / p_segs
-                        rad_sub = 0.025 * (1.0 + 0.42 * max(0.0, t - 0.50))
-                        local = dir_r * (base_r + rad_sub * math.cos(pa)) + perp * (rad_sub * math.sin(pa)) + Vector((0, y, 0))
-                        p_ring.append(bm_target.verts.new(B(local)))
-                    s_ring.append(p_ring)
-                for k in range(10):
-                    face_rgba = rgba_cleft if k >= 7 else rgba_rec
-                    for p_ang in range(len(s_ring[0])):
-                        pn = (p_ang + 1) % len(s_ring[0])
-                        _new_uv_face(bm_target, uv_r, (s_ring[k][p_ang], s_ring[k][pn], s_ring[k + 1][pn], s_ring[k + 1][p_ang]),
-                                     ((p_ang / len(s_ring[0]), k / 10), ((p_ang + 1) / len(s_ring[0]), k / 10),
-                                      ((p_ang + 1) / len(s_ring[0]), (k + 1) / 10), (p_ang / len(s_ring[0]), (k + 1) / 10)),
-                                     face_rgba, col_r)
-                _new_uv_face(bm_target, uv_r, tuple(reversed(s_ring[0])), tuple((i / len(s_ring[0]), 0.0) for i in range(len(s_ring[0]))), rgba_rec, col_r)
-                _new_uv_face(bm_target, uv_r, tuple(s_ring[-1]), tuple((i / len(s_ring[-1]), 1.0) for i in range(len(s_ring[-1]))), rgba_cleft, col_r)
+            # A) 4-Subunit Transmembrane Pore Iris (TMD: y = -0.30 .. -0.11) — twists & dilates open when agonist closes LBD!
+            bm_add_cryo_barrel_envelope(
+                bm_target, (0.0, -0.205, 0.0), height=0.19, outer_r=0.082 + 0.014 * open_st,
+                inner_r=0.026 + 0.032 * open_st, arc=1.42 * math.pi, ang_center=-0.5 * math.pi,
+                v_segs=8, u_segs=18,
+                bulge_fn=lambda t: 0.94 + 0.14 * t,
+                inner_fn=lambda t: 0.75 + 0.35 * open_st,
+                hex_outer="#3ba67e", hex_inner="#7ce3ba", hex_cut="#52c498"
+            )
+            # B) Twin Extracellular Bilobed Clamshell Ligand-Binding Domains (LBD) + NTD Y-Arms!
+            for side in (-1.0, 1.0):
+                # Flexible M3-S2 coupling linker connecting LBD jaw to TMD pore helix
+                lk_bot = Vector((side * (0.056 + 0.018 * open_st), -0.115, 0.01))
+                lk_top = Vector((side * (0.072 + 0.008 * open_st), -0.055, 0.015))
+                bm_add_tube(bm_target, [lk_bot, lk_bot.lerp(lk_top, 0.5), lk_top], 0.016, rings=8, hex_tint="#4fc497")
+
+                # Lower Clamshell Lobe (D2) — tilts UP slightly when agonist docks
+                d2_pos = Vector((side * 0.088, -0.048 + 0.012 * open_st, 0.018))
+                bm_add_ellipsoid(bm_target, d2_pos, (0.048, 0.028, 0.040), u_segs=12, v_segs=8,
+                                 rot_euler=(0.0, 0.0, side * (-0.18 + 0.18 * open_st)), hex_tint="#6adba9")
+
+                # Upper Clamshell Lobe (D1) — visibly hinges DOWN onto D2 around the orthosteric agonist pocket when Open=1!
+                jaw_gap = 0.052 - 0.022 * open_st
+                d1_pos = Vector((side * (0.092 - 0.012 * open_st), -0.048 + jaw_gap, 0.018))
+                bm_add_ellipsoid(bm_target, d1_pos, (0.050, 0.030, 0.042), u_segs=12, v_segs=8,
+                                 rot_euler=(0.0, 0.0, side * (0.28 - 0.32 * open_st)), hex_tint="#9cf2cb")
+
+                # Hinge spine on outer back of clamshell connecting D2 <-> D1
+                hinge_pts = [
+                    d2_pos + Vector((side * 0.032, 0.0, -0.018)),
+                    Vector((side * 0.125, -0.048 + jaw_gap * 0.5, -0.020)),
+                    d1_pos + Vector((side * 0.028, 0.0, -0.018)),
+                ]
+                bm_add_tube(bm_target, hinge_pts, 0.016, rings=7, hex_tint="#5bc99c")
+
+                # Rounded N-Terminal Domain (NTD) crown giving the iconic Y-shaped AMPA/NMDA receptor silhouette!
+                ntd_pos = Vector((side * (0.084 - 0.010 * open_st), 0.042 - 0.012 * open_st, -0.008))
+                bm_add_ellipsoid(bm_target, ntd_pos, (0.046, 0.038, 0.038), u_segs=12, v_segs=8,
+                                 noise_amp=0.06, seed=side * 3.1, hex_tint="#85e8bd")
 
         bm_rec, rec_morph = build_dual_morph_coords(build_receptor_mesh)
-        bs_l = [round(rx - 0.072, 4), -0.102, round(rz + 0.045, 4)]
-        bs_r = [round(rx + 0.072, 4), -0.102, round(rz + 0.045, 4)]
+        # Orthosteric agonist binding cleft coordinates nestled RIGHT INSIDE the left & right D1/D2 clamshell jaws!
+        bs_l = [round(rx - 0.082, 4), -0.026, round(rz + 0.038, 4)]
+        bs_r = [round(rx + 0.082, 4), -0.026, round(rz + 0.038, 4)]
         rec = create_mesh_object(f"Ligand_gated_receptor_{idx}", bm_rec,
-                                 make_material(f"MatRec{idx}", "#54c99b", kind="protein", rough_min=0.22, rough_max=0.36, normal_strength=0.20),
-                                 "Ligand-gated ionotropic receptor", "#54c99b", amp=0.04, freq=10.0, seed=7.0 + idx,
+                                 make_material(f"MatRec{idx}", "#5ad1a0", kind="protein", rough_min=0.32, rough_max=0.46, normal_strength=0.18),
+                                 "Ligand-gated ionotropic receptor", "#5ad1a0", amp=0.04, freq=10.0, seed=7.0 + idx,
                                  part_id="ligand-gated-receptors",
                                  origin_offset=(rx, 0.0, rz),
-                                 extras={"receptor_site": [rx, -0.22, rz],
+                                 extras={"receptor_site": [rx, post_y_top, rz],
                                          "binding_sites": bs_l + bs_r,
-                                         "pin_anchor": [rx + 0.07, -0.12, rz + 0.07]})
+                                         "pin_anchor": [rx + 0.08, 0.02, rz + 0.04]})
         rec.location = B((rx, 0.0, rz))
         apply_morph_target(rec, "Open", rec_morph)
 

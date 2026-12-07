@@ -93,21 +93,38 @@ function cord(){
 }
 function axon(){
   const g=groups();
-  const longitudinal=(start,end,r)=>sweep([[start,0,0],[(start+end)/2,0,0],[end,0,0]],r);
-  g.add('Axon',longitudinal(-1.99,1.99,.115));
+  const longitudinal=(start,end,r,sides=18)=>new TubeGeometry(new CatmullRomCurve3([[start,0,0],[(start+end)/2,0,0],[end,0,0]].map(vec)),18,r,sides,false);
+  g.add('Axon',longitudinal(-1.99,1.99,.115,20));
   for(let i=0;i<3;i++){
     const start=-1.77+i*1.25;
-    // The exposed longitudinal quadrant reveals concentric compact myelin around the axon.
-    for(let j=0;j<4;j++){
-      const r=.125+j*.037,outer=r+.034,shape=new Shape();
-      shape.absarc(0,0,outer,-.55,Math.PI*1.37,false);
-      shape.absarc(0,0,r,Math.PI*1.37,-.55,true);
+    // Terraced beveled cutaway lamellae reveal compact spiral myelin tapering naturally into paranodal loops.
+    const layers=4;
+    for(let j=0;j<layers;j++){
+      const r=.125+j*.037,outer=r+.033,shape=new Shape();
+      const ang0=-.56+j*.025,ang1=Math.PI*1.37-j*.025;
+      shape.absarc(0,0,outer,ang0,ang1,false);
+      shape.absarc(0,0,r,ang1,ang0,true);
       shape.closePath();
-      g.add(['Proximal myelin','Middle myelin','Distal myelin'][i],new ExtrudeGeometry(shape,{depth:1.07,bevelEnabled:false,curveSegments:32}).rotateY(Math.PI/2).translate(start,0,0));
+      const inset=j*.024;
+      const segLen=1.07-inset*2;
+      const bevel=.012;
+      const ext=new ExtrudeGeometry(shape,{
+        depth:Math.max(.4,segLen-bevel*2),
+        bevelEnabled:true,
+        bevelThickness:bevel,
+        bevelSize:.006,
+        bevelSegments:1,
+        curveSegments:22
+      }).rotateY(Math.PI/2).translate(start+inset+bevel,0,0);
+      g.add(['Proximal myelin','Middle myelin','Distal myelin'][i],ext);
     }
   }
   for(const [name,x] of [['First node',-.61],['Second node',.64]]){
-    g.add(name,longitudinal(x-.086,x+.086,.119));
+    g.add(name,longitudinal(x-.086,x+.086,.120,20));
+    for(let k=0;k<6;k++){
+      const ang=(k/6)*Math.PI*2;
+      g.add(name,new SphereGeometry(1,10,8).scale(.016,.014,.014).translate(x,.121*Math.cos(ang),.121*Math.sin(ang)));
+    }
   }
   return g.scene(n=>n.includes('myelin')?'#82aebd':n.includes('node')?'#d89463':'#c98f86',.01);
 }

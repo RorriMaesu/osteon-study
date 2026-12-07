@@ -158,7 +158,7 @@ body:has(#neuron-view.active) > footer {
 }
 .ns-sidebar-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   border-bottom: 1px solid #2a3e43;
 }
 .ns-sidebar-tabs button {
@@ -176,7 +176,7 @@ body:has(#neuron-view.active) > footer {
   box-shadow: inset 0 -2px 0 var(--mint, #c3dfcc);
 }
 
-.ns-panel-story, .ns-panel-parts {
+.ns-panel-story, .ns-panel-lab, .ns-panel-parts {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -185,8 +185,141 @@ body:has(#neuron-view.active) > footer {
   flex-direction: column;
   gap: 12px;
 }
-.ns-panel-story[hidden], .ns-panel-parts[hidden] {
+.ns-panel-story[hidden], .ns-panel-lab[hidden], .ns-panel-parts[hidden] {
   display: none;
+}
+
+/* Experiment Lab, Pharmacology & Quiz Cards */
+.ns-lab-card, .ns-quiz-box {
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: #17292f;
+  border: 1px solid #30494c;
+  display: grid;
+  gap: 8px;
+}
+.ns-lab-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ns-lab-head strong {
+  font-size: 13px;
+  color: #f4ecdc;
+}
+.ns-lab-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #acc2be;
+}
+.ns-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #82f0c8;
+  cursor: pointer;
+}
+.ns-switch input {
+  accent-color: #6ce8bd;
+}
+.ns-lab-btn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ns-lab-btn-grid button, .ns-quiz-start {
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid #486865;
+  background: #1d343a;
+  color: #eef6f0;
+  cursor: pointer;
+}
+.ns-lab-btn-grid button:hover, .ns-quiz-start:hover {
+  background: #28474d;
+  border-color: #7eb8a2;
+}
+.ns-full-select {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 7px;
+  border: 1px solid #455e5c;
+  background: #112025;
+  color: #ecf3eb;
+}
+.ns-slider-row {
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #cfe0da;
+}
+.ns-slider-row > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ns-slider-row output {
+  font-variant-numeric: tabular-nums;
+  color: #ffd578;
+  font-weight: 600;
+}
+.ns-slider-row input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: #84d8be;
+  cursor: pointer;
+}
+.ns-refractory-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #112025;
+  color: #9cb7b2;
+}
+.ns-refractory-row strong {
+  color: #7bf5c8;
+}
+.ns-quiz-verdict {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e4ede6;
+}
+.ns-quiz-verdict[data-state="ok"] { color: #8af2bd; }
+.ns-quiz-verdict[data-state="miss"] { color: #ffad8a; }
+.ns-quiz-score {
+  font-size: 11px;
+  color: #9bb5b0;
+}
+
+/* Hover tooltip */
+.ns-hover-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  pointer-events: none;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid #638e83;
+  background: rgba(12, 24, 28, 0.92);
+  color: #f4f7f2;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
 .ns-step-list {
@@ -458,19 +591,41 @@ body:has(#neuron-view.active) > footer {
   border-color: #fff2cf;
 }
 
-/* Synchronized Electrophysiology Oscilloscope */
+/* Synchronized Interactive Electrophysiology Oscilloscope */
 .ns-oscilloscope {
   position: absolute;
   top: 12px;
   right: 12px;
   z-index: 3;
-  width: min(292px, 38vw);
+  width: min(302px, 38vw);
   padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid #3c585a;
-  background: rgba(13, 27, 31, 0.86);
+  background: rgba(13, 27, 31, 0.88);
   backdrop-filter: blur(10px);
-  pointer-events: none;
+  pointer-events: auto;
+}
+.ns-osc-sub {
+  margin: 0 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f2a8ff;
+  background: rgba(138, 42, 168, 0.25);
+  border: 1px solid rgba(232, 77, 255, 0.45);
+  border-radius: 4px;
+  padding: 2px 6px;
+  display: inline-block;
+}
+.ns-oscilloscope canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 520 / 210;
+  background: rgba(9, 18, 22, 0.74);
+  border-radius: 6px;
+  cursor: ew-resize;
+  touch-action: none;
 }
 .ns-osc-head {
   display: flex;
@@ -722,6 +877,11 @@ body:has(#neuron-view.active) > footer {
     border-radius: 8px;
   }
   .ns-legend {
-    display: none;
+    top: auto;
+    bottom: 8px;
+    left: 8px;
+    padding: 3px 7px;
+    font-size: 9.5px;
+    gap: 5px 8px;
   }
 }
