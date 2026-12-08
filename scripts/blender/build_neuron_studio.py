@@ -43,7 +43,18 @@ from mathutils import Euler, Matrix, Vector
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from neuron_pbr_lib import bm_add_cryoem_metaball, hex_to_srgb as _lib_hex_to_srgb, lerp_hex_srgb as _lib_lerp_hex_srgb
+from neuron_pbr_lib import (
+    bm_add_centrosome_pair as _lib_centrosome,
+    bm_add_cryoem_metaball,
+    bm_add_cutaway_mitochondrion as _lib_mito,
+    bm_add_er_cisterna_open as _lib_er_open,
+    bm_add_golgi_dictyosome as _lib_golgi,
+    bm_add_lysosome as _lib_lysosome,
+    bm_add_peroxisome as _lib_peroxisome,
+    bm_add_ultrastructural_nucleus as _lib_nucleus,
+    hex_to_srgb as _lib_hex_to_srgb,
+    lerp_hex_srgb as _lib_lerp_hex_srgb,
+)
 
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 if not ARGS:
@@ -1262,111 +1273,104 @@ def build_neuron_cell():
                        "Cytoplasm (cytosol gel)", "#e0aa8f", amp=0.02, freq=4.0, seed=1.6, snap_anchor=True, ao_strength=0.0,
                        extras={"pin_anchor": [round(soma_c.x - 0.14, 4), round(soma_c.y - 0.18, 4), -0.14]})
 
-    # 2. Nucleus (with tapered wispy euchromatin ribbons + 32 NPCs) & Properly Lit Nucleolus
-    mat_nuc = make_material("MatNucleus", "#9a7fd1", kind="organelle", rough_min=0.30, rough_max=0.46, normal_strength=0.26)
-    bm = bmesh.new()
+    # 2. Double-Envelope Nucleus (ONM/INM + lamina + octagonal NPCs + smooth 32-seg chromatin) & Tripartite Cutaway Nucleolus
+    mat_nuc = make_material("MatNucleus", "#8c74c7", kind="organelle", rough_min=0.28, rough_max=0.44, normal_strength=0.26)
+    mat_ncl = make_material("MatNucleolus", "#cc6a98", kind="organelle", rough_min=0.32, rough_max=0.48, normal_strength=0.28)
     nuc_c = soma_c + Vector((-0.07, 0.01, -0.06))
-    bm_add_cutaway_dome(bm, nuc_c, (0.215, 0.208, 0.208), thickness=0.024,
-                        cut_dir=(0.18, 0.10, 0.978), cut_dot=0.28, u_segs=38, v_segs=22,
-                        hex_outer="#9c80d4", hex_inner="#6b51a3", hex_rim="#baa2eb")
-    # Delicate wispy euchromatin ribbons tapering cleanly to fine tips (NO chopped drinking straws!)
-    for ci in range(5):
-        ang0 = ci * 1.28 + 0.25
-        c_pts = []
-        for k in range(11):
-            t = k / 10.0
-            a = ang0 + t * 2.25
-            r = 0.122 + 0.028 * math.sin(t * math.pi * 2.2 + ci)
-            c_pts.append(nuc_c + Vector((r * math.cos(a), r * math.sin(a), -0.065 - 0.065 * math.sin(t * math.pi))))
-        bm_add_tube(bm, c_pts, lambda t: 0.0028 + 0.0068 * (math.sin(math.pi * t) ** 0.85), rings=7, hex_tint="#8d72c9")
-    # 30 Nuclear Pore Complexes embedded on outer nuclear envelope
-    for k in range(30):
-        phi = k * 2.39996
-        yy = 1.0 - (k / 29.0) * 1.76
-        rr = math.sqrt(max(0.0, 1.0 - yy * yy))
-        d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
-        if d.dot(Vector((0.18, 0.10, 0.978)).normalized()) < 0.20:
-            bm_add_torus(bm, nuc_c + d * 0.214, d, 0.015, 0.0048, maj_segs=10, min_segs=6, hex_tint="#cbb5fa")
-    create_mesh_object("Nucleus", bm, mat_nuc, "Nucleus", "#9a7fd1", amp=0.055, freq=8.0, seed=2.4,
+    bm_nuc = bmesh.new()
+    bm_ncl = bmesh.new()
+    _lib_nucleus(bm_nuc, bm_ncl, nuc_c, (0.215, 0.205, 0.195), scale=0.92, seed=2.4, detail="hero",
+                 cut_dir=(0.14, 0.08, 0.985), cut_dot=0.26)
+    create_mesh_object("Nucleus", bm_nuc, mat_nuc, "Nucleus", "#8c74c7", amp=0.05, freq=8.0, seed=2.4,
                        extras={"pin_anchor": [round(v, 4) for v in (nuc_c + Vector((0.02, 0.18, 0.08)))]})
+    ncl_c = nuc_c + Vector((0.014, 0.009, -0.022))
+    create_mesh_object("Nucleolus", bm_ncl, mat_ncl, "Nucleolus", "#cc6a98", amp=0.05, freq=12.0, seed=3.2,
+                       extras={"pin_anchor": [round(v, 4) for v in (ncl_c + Vector((0.0, 0.0, 0.068)))]})
 
-    mat_ncl = make_material("MatNucleolus", "#7452ad", kind="organelle", rough_min=0.36, rough_max=0.52, normal_strength=0.32)
-    bm = bmesh.new()
-    ncl_c = nuc_c + Vector((-0.015, 0.01, -0.02))
-    bm_add_ellipsoid(bm, ncl_c, (0.078, 0.074, 0.075), u_segs=22, v_segs=14, noise_amp=0.10, seed=3.1, hex_tint="#7352ab")
-    for sub in ((0.032, 0.020, 0.024), (-0.030, -0.018, 0.022), (0.008, -0.028, 0.020)):
-        bm_add_sphere(bm, ncl_c + Vector(sub), 0.026, segs=12, rings=8, hex_tint="#a484db")
-    create_mesh_object("Nucleolus", bm, mat_ncl, "Nucleolus", "#7452ad", amp=0.07, freq=12.0, seed=3.2,
-                       extras={"pin_anchor": [round(v, 4) for v in (ncl_c + Vector((0.0, 0.0, 0.075)))]})
-
-    # 3. Pillowed Perinuclear Nissl Rough ER Cisternae (zero collision with mitochondria!) & Cupped Fenestrated Golgi
-    mat_nissl = make_material("MatNissl", "#68b5cc", kind="organelle", rough_min=0.30, rough_max=0.44, normal_strength=0.28)
+    # 3. Open-Lumen Fenestrated Perinuclear Nissl Rough ER (continuous with ONM + Terasaki ramps) & Cupped Dumbbell Golgi
+    mat_nissl = make_material("MatNissl", "#49b0ba", kind="organelle", rough_min=0.28, rough_max=0.44, normal_strength=0.28)
     bm = bmesh.new()
     nissl_arcs = [
-        # Strictly tucked in upper-left & lower-left perinuclear crescent (clear of mitochondria at (+0.12, +-0.30))
-        (Vector((-0.07, 0.02, -0.10)), 0.275, 1.95, 2.90),
-        (Vector((-0.07, -0.02, -0.10)), 0.275, 3.38, 4.35),
-        (Vector((-0.07, 0.01, -0.24)), 0.265, 2.25, 3.95),
+        (Vector((-0.07, 0.02, -0.06)), 0.270, 1.98, 2.94),
+        (Vector((-0.07, -0.02, -0.06)), 0.270, 3.36, 4.30),
     ]
     for offset, arc_r, a0, a1 in nissl_arcs:
+        prev_pts = None
         for layer in range(3):
-            r_cur = arc_r + layer * 0.036
+            r_cur = arc_r + layer * 0.044
             pts = [
                 soma_c + offset + Vector((r_cur * math.cos(a0 + (a1 - a0) * t),
                                           r_cur * math.sin(a0 + (a1 - a0) * t),
-                                          0.014 * math.sin(t * math.pi)))
-                for t in [k / 12.0 for k in range(13)]
+                                          0.010 * math.sin(t * math.pi)))
+                for t in [k / 16.0 for k in range(17)]
             ]
-            bm_add_organic_cisterna(bm, pts, lambda t, p0=pts[len(pts) // 2]: (p0 - (soma_c + offset)),
-                                    half_height=0.034, thickness=0.015, end_taper=0.32,
-                                    hex_tint="#56a5bd" if layer % 2 else "#7fd0e6", profile_pts=8)
-            for k in (2, 4, 6, 8, 10):
-                bm_add_sphere(bm, pts[k] + Vector((0.0, 0.0, 0.028)), 0.0068, segs=8, rings=6, hex_tint="#b6eefc")
-    create_mesh_object("Nissl_bodies", bm, mat_nissl, "Nissl bodies (Rough ER)", "#68b5cc",
-                       amp=0.055, freq=14.0, seed=4.2,
-                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((-0.34, -0.24, -0.05)))]})
+            _lib_er_open(
+                bm, pts, z_back=-0.036, z_front=0.030, lumen_half=0.010, wall_th=0.0042,
+                hex_outer="#3b9ca6" if layer % 2 == 0 else "#4db4bf",
+                hex_lumen="#9be9f2", hex_rim="#6cd3dc",
+                add_ribosomes=True, ribo_scale=0.88, ribo_density=1,
+            )
+            if layer == 0:
+                ang_m = 0.5 * (a0 + a1)
+                p_er = pts[len(pts) // 2]
+                p_onm = nuc_c + Vector((math.cos(ang_m) * 0.206, math.sin(ang_m) * 0.196, -0.01))
+                bm_add_tube(bm, [p_onm, p_onm.lerp(p_er, 0.5), p_er], 0.011, rings=7, hex_tint="#4db4bf")
+            if prev_pts is not None:
+                pa = prev_pts[len(prev_pts) // 2]
+                pb = pts[len(pts) // 2]
+                bm_add_tube(bm, [pa, pa.lerp(pb, 0.5) + Vector((0, 0, -0.01)), pb], 0.009, rings=6, hex_tint="#5bc2cc")
+            prev_pts = pts
+    create_mesh_object("Nissl_bodies", bm, mat_nissl, "Nissl bodies (Rough ER)", "#49b0ba",
+                       amp=0.05, freq=12.0, seed=4.2,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((-0.34, -0.24, -0.03)))]})
 
     mat_golgi = make_material("MatGolgi", "#edb958", kind="organelle", rough_min=0.26, rough_max=0.40, normal_strength=0.22)
     bm = bmesh.new()
-    # Organic undulating asymmetric Golgi cisternae + varied trans-Golgi secretory vesicles
-    golgi_spans = [(-0.54, 0.52, 0.210), (-0.48, 0.56, 0.244), (-0.60, 0.44, 0.276), (-0.42, 0.48, 0.308)]
-    for layer, (a0, a1, cr) in enumerate(golgi_spans):
-        pts = [
-            soma_c + Vector((
-                0.04 + (cr + 0.012 * math.sin(t * math.pi * 2.5 + layer)) * math.cos(a0 + (a1 - a0) * t),
-                (cr + 0.010 * math.cos(t * math.pi * 2.0 + layer)) * math.sin(a0 + (a1 - a0) * t),
-                -0.025 + 0.026 * math.sin(t * math.pi) + 0.008 * math.cos(layer * 1.6),
-            ))
-            for t in [k / 14.0 for k in range(15)]
-        ]
-        bm_add_organic_cisterna(bm, pts, lambda t: Vector((1.0, 0.0, 0.0)),
-                                half_height=0.030 - 0.002 * layer, thickness=0.015, end_taper=0.38,
-                                hex_tint="#e0a846" if layer < 2 else "#fad482", profile_pts=8)
-    for vx, vy, vz, vr in ((0.35, 0.14, 0.02, 0.016), (0.37, -0.11, 0.03, 0.013),
-                           (0.39, 0.03, 0.04, 0.018), (0.34, -0.05, 0.01, 0.012),
-                           (0.31, 0.19, -0.01, 0.014), (0.32, -0.18, 0.00, 0.015)):
-        bm_add_sphere(bm, soma_c + Vector((vx, vy, vz)), vr, segs=10, rings=7, hex_tint="#ffe29c")
+    _lib_golgi(bm, soma_c + Vector((0.26, -0.01, -0.02)), scale=0.80, n_layers=4, bud_phase=0.65, detail="hero", rot_z=-0.04)
     create_mesh_object("Golgi_apparatus", bm, mat_golgi, "Golgi apparatus", "#edb958",
-                       amp=0.05, freq=11.0, seed=5.0,
-                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.28, 0.0, 0.04)))]})
+                       amp=0.045, freq=11.0, seed=5.0,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.30, 0.0, 0.04)))]})
 
-    # 4. Collision-Free Rounded-Cristae Mitochondria (STRICTLY clear of hillock microtubules!)
-    mat_mito = make_material("MatMitochondria", "#db664d", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.22)
+    # 4. Cryo-ET Continuous-IMM Cutaway Mitochondria (with F0F1 ATP Synthases & mtDNA, strictly clear of microtubules!)
+    mat_mito = make_material("MatMitochondria", "#d46246", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.24)
     bm = bmesh.new()
     mito_specs = [
-        (soma_c + Vector((0.05, 0.33, -0.05)), (0.088, 0.038, 0.038), (0.15, 0.10, -0.25)),
-        (soma_c + Vector((0.06, -0.32, -0.05)), (0.086, 0.038, 0.038), (-0.15, 0.10, 0.28)),
-        (soma_c + Vector((-0.34, 0.02, -0.04)), (0.080, 0.036, 0.036), (0.10, 0.12, 1.48)),
+        (soma_c + Vector((0.04, 0.33, -0.04)), (0.092, 0.044, 0.042), (0.08, 0.06, -0.22), "hero"),
+        (soma_c + Vector((0.05, -0.32, -0.04)), (0.090, 0.043, 0.042), (-0.08, 0.06, 0.26), "hero"),
+        (soma_c + Vector((-0.34, 0.02, -0.04)), (0.082, 0.039, 0.038), (0.06, 0.08, 1.48), "hero"),
         # Nestled cleanly in upper-anterior hillock pocket well above the lower-posterior microtubule bundle!
-        (axon_center(-1.58) + Vector((0.0, 0.105, 0.012)), (0.070, 0.026, 0.026), (0.08, -0.08, -0.24)),
-        (axon_center(0.18) + Vector((0.0, -0.034, 0.014)), (0.068, 0.021, 0.021), (0.0, 0.0, 0.06)),
-        (axon_center(0.48) + Vector((0.0, 0.034, 0.014)), (0.068, 0.021, 0.021), (0.0, 0.0, -0.06)),
-        (Vector((3.45, 0.21, 0.05)), (0.064, 0.026, 0.026), (0.12, -0.08, 0.18)),
+        (axon_center(-1.58) + Vector((0.0, 0.105, 0.012)), (0.072, 0.028, 0.028), (0.05, -0.05, -0.24), "standard"),
+        (axon_center(0.18) + Vector((0.0, -0.034, 0.014)), (0.068, 0.022, 0.022), (0.0, 0.0, 0.06), "standard"),
+        (axon_center(0.48) + Vector((0.0, 0.034, 0.014)), (0.068, 0.022, 0.022), (0.0, 0.0, -0.06), "standard"),
+        (Vector((3.45, 0.21, 0.05)), (0.064, 0.028, 0.028), (0.08, -0.05, 0.18), "standard"),
     ]
-    for pos, rad, rot in mito_specs:
-        bm_add_cutaway_mitochondrion(bm, pos, rad, rot)
-    create_mesh_object("Mitochondria", bm, mat_mito, "Mitochondria", "#db664d", amp=0.05, freq=14.0, seed=6.1,
-                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.05, 0.33, 0.00)))]})
+    for pos, rad, rot, det in mito_specs:
+        _lib_mito(bm, pos, radii=rad, rot_euler=rot, detail=det)
+    create_mesh_object("Mitochondria", bm, mat_mito, "Mitochondria", "#d46246", amp=0.045, freq=12.0, seed=6.1,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.04, 0.33, 0.00)))]})
+
+    # 4b. Lysosomes (+ MVB), Crystalline-Core Peroxisomes, & Perinuclear Centrosome inside multipolar soma!
+    bm = bmesh.new()
+    _lib_lysosome(bm, soma_c + Vector((0.24, -0.25, -0.01)), radius=0.044, detail="standard", is_mvb=False)
+    _lib_lysosome(bm, soma_c + Vector((-0.14, 0.35, -0.02)), radius=0.036, detail="standard", is_mvb=True)
+    create_mesh_object("Lysosomes", bm,
+                       make_material("MatCellLyso", "#c75274", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.26),
+                       "Lysosomes & multivesicular body", "#c75274", amp=0.045, freq=12.0, seed=6.3,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.24, -0.25, 0.03)))]})
+
+    bm = bmesh.new()
+    _lib_peroxisome(bm, soma_c + Vector((0.24, 0.24, -0.01)), radius=0.038, detail="standard")
+    create_mesh_object("Peroxisomes", bm,
+                       make_material("MatCellPerox", "#52a674", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.26),
+                       "Peroxisome (crystalline catalase core)", "#52a674", amp=0.04, freq=12.0, seed=6.5,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.24, 0.24, 0.03)))]})
+
+    bm = bmesh.new()
+    _lib_centrosome(bm, soma_c + Vector((0.14, 0.17, 0.01)), scale=0.56, detail="standard")
+    create_mesh_object("Centrosome", bm,
+                       make_material("MatCellCentro", "#7ce6d8", kind="protein", rough_min=0.24, rough_max=0.40, normal_strength=0.24),
+                       "Centrosome (paired 9×3 centrioles)", "#7ce6d8", amp=0.04, freq=14.0, seed=6.7,
+                       extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.14, 0.17, 0.04)))]})
 
     # 5. Smooth Parallel Non-Crossing Microtubules curving behind Nucleus -> funneling cleanly below Hillock Mitochondrion -> Axon!
     mat_cyto = make_material("MatCytoskeleton", "#9ad6c8", kind="myelin", rough_min=0.26, rough_max=0.38, normal_strength=0.16)
@@ -2177,12 +2181,12 @@ def build_chemical_synapse():
                        extras={"pre_lipid_instances": pre_gpu_lipids,
                                "pin_anchor": [-0.82, 0.62, 0.48]})
 
-    # 2. Rounded-Cristae Terminal Mitochondrion & Microtubule Rail
+    # 2. Cryo-ET Continuous-IMM Terminal Mitochondrion (with F0F1 ATP Synthases & mtDNA!) & Microtubule Rail
     bm = bmesh.new()
-    bm_add_cutaway_mitochondrion(bm, (0.48, 0.84, -0.08), (0.20, 0.11, 0.11), (0.22, 0.10, -0.42))
+    _lib_mito(bm, (0.48, 0.84, -0.08), radii=(0.20, 0.11, 0.11), rot_euler=(0.14, 0.06, -0.42), detail="hero")
     create_mesh_object("Presynaptic_mitochondrion", bm,
-                       make_material("MatSynMito", "#db664d", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.24),
-                       "Terminal mitochondrion (ATP)", "#db664d", amp=0.05, freq=12.0, seed=2.0,
+                       make_material("MatSynMito", "#d46246", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.24),
+                       "Terminal mitochondrion (ATP)", "#d46246", amp=0.045, freq=12.0, seed=2.0,
                        extras={"pin_anchor": [0.48, 0.85, 0.00]})
 
     bm = bmesh.new()

@@ -805,57 +805,729 @@ def bm_add_organic_cisterna(bm, center_pts, normal_vec_fn, half_height, thicknes
         _new_uv_face(bm, uv_lay, (c1, rows[-1][k], rows[-1][kn]), ((0.5, 0.5), (0.5, 0.8), (0.8, 0.5)), rgba, col_lay)
 
 
-def bm_add_cutaway_mitochondrion(bm, center, scale=1.0, rot_euler=(0.0, 0.0, 0.0),
-                                 hex_outer="#d96b4d", hex_inner="#f2a07b", hex_cristae="#ffd099"):
-    """Sculpted cutaway mitochondrion with curved outer membrane and serpentine internal cristae."""
-    # Constrain to Z-roll tilt so the +Z cutaway window always opens cleanly toward the viewer
-    roll = rot_euler[2] if len(rot_euler) >= 3 else 0.0
-    rot = Euler((rot_euler[0] * 0.35, rot_euler[1] * 0.35, roll), "XYZ").to_matrix()
+def bm_add_torus(bm, center, axis_vec, maj_r, min_r, maj_segs=16, min_segs=7, hex_tint=None, wave_uv=None):
+    """Smooth parametric torus centered at `center` with symmetry axis `axis_vec`."""
+    axis = Vector(axis_vec).normalized()
+    if axis.length < 1e-6:
+        axis = Vector((0, 0, 1))
+    ref = Vector((1, 0, 0)) if abs(axis.x) < 0.9 else Vector((0, 1, 0))
+    u = (ref - axis * axis.dot(ref)).normalized()
+    v = axis.cross(u).normalized()
     c = Vector(center)
-    rx, ry, rz = 0.095 * scale, 0.048 * scale, 0.048 * scale
-
-    # Outer double-membrane shell with front cutaway window
-    tmp = bmesh.new()
-    bm_add_cutaway_dome(
-        tmp, (0.0, 0.0, 0.0), (rx, ry, rz), thickness=0.009 * scale,
-        cut_dir=(0.0, 0.08, 1.0), cut_dot=0.20, u_segs=20, v_segs=10,
-        hex_outer=hex_outer, hex_inner=hex_inner, hex_rim="#f08c68",
-    )
-    # CRITICAL: update vertex indices before transferring from tmp -> bm (new bmesh verts default to index=-1!)
-    tmp.verts.index_update()
-    from mathutils import Matrix
-    P = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))
-    rot_bl = P @ rot @ P.transposed()
-    c_bl = B(c)
     uv_lay = _uv_layer(bm)
-    col_lay = _col_layer(bm)
-    t_uv = _uv_layer(tmp)
-    t_col = _col_layer(tmp)
+    col_lay = _col_layer(bm) if hex_tint else None
+    wave_lay = _wave_layer(bm) if wave_uv is not None else None
+    rgba = _srgb_rgba(hex_tint)
+    rings = []
+    for i in range(maj_segs):
+        phi = 2.0 * math.pi * i / maj_segs
+        radial = u * math.cos(phi) + v * math.sin(phi)
+        rc = c + radial * maj_r
+        row = []
+        for j in range(min_segs):
+            th = 2.0 * math.pi * j / min_segs
+            pt = rc + (radial * math.cos(th) + axis * math.sin(th)) * min_r
+            row.append(bm.verts.new(B(pt)))
+        rings.append(row)
+    for i in range(maj_segs):
+        inext = (i + 1) % maj_segs
+        u0, u1 = i / maj_segs, (i + 1) / maj_segs
+        for j in range(min_segs):
+            jnext = (j + 1) % min_segs
+            v0, v1 = j / min_segs, (j + 1) / min_segs
+            _new_uv_face(
+                bm, uv_lay,
+                (rings[i][j], rings[inext][j], rings[inext][jnext], rings[i][jnext]),
+                ((u0, v0), (u1, v0), (u1, v1), (u0, v1)),
+                rgba, col_lay, wave_uv, wave_lay,
+            )
+
+
+def _chaikin_closed_2d(pts, passes=2):
+    cur = list(pts)
+    for _ in range(passes):
+        nxt = []
+        n = len(cur)
+        for i in range(n):
+            p0, p1 = cur[i], cur[(i + 1) % n]
+            nxt.append((0.75 * p0[0] + 0.25 * p1[0], 0.75 * p0[1] + 0.25 * p1[1]))
+            nxt.append((0.25 * p0[0] + 0.75 * p1[0], 0.25 * p0[1] + 0.75 * p1[1]))
+        cur = nxt
+    return cur
+
+
+def _append_transformed_bmesh(dst_bm, src_bm, rot_mat_gltf, center_gltf):
+    """Transfer all verts/faces/UVs/colors from local-space src_bm into world-space dst_bm."""
+    from mathutils import Matrix
+    src_bm.verts.index_update()
+    P = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))
+    rot_bl = P @ rot_mat_gltf @ P.transposed()
+    c_bl = B(center_gltf)
+    uv_dst = _uv_layer(dst_bm)
+    col_dst = _col_layer(dst_bm)
+    uv_src = _uv_layer(src_bm)
+    col_src = _col_layer(src_bm)
     vmap = {}
-    for v in tmp.verts:
-        vmap[v.index] = bm.verts.new(rot_bl @ v.co + c_bl)
-    for f in tmp.faces:
+    for v in src_bm.verts:
+        vmap[v.index] = dst_bm.verts.new(rot_bl @ v.co + c_bl)
+    for f in src_bm.faces:
         fv = [vmap[v.index] for v in f.verts]
         if len(set(fv)) < 3:
             continue
         try:
-            nf = bm.faces.new(fv)
+            nf = dst_bm.faces.new(fv)
             for l_dst, l_src in zip(nf.loops, f.loops):
-                l_dst[uv_lay].uv = l_src[t_uv].uv
-                l_dst[col_lay] = l_src[t_col]
+                l_dst[uv_dst].uv = l_src[uv_src].uv
+                l_dst[col_dst] = l_src[col_src]
         except ValueError:
             pass
+
+
+def bm_add_cutaway_mitochondrion(bm, center, scale=1.0, rot_euler=(0.0, 0.0, 0.0),
+                                 detail="standard", radii=None,
+                                 hex_outer="#d46246", hex_inner="#541d15",
+                                 hex_imm="#f5b878", hex_matrix="#7d2c1e"):
+    """Cryo-ET cutaway mitochondrion: smooth Outer Mitochondrial Membrane (OMM), dark intermembrane
+    space, SINGLE continuous serpentine-folded Inner Mitochondrial Membrane (IMM) with narrow crista
+    junctions and lamellar cristae shelves, F0F1 ATP synthase particles, circular mtDNA, and matrix granules."""
+    roll = rot_euler[2] if len(rot_euler) >= 3 else 0.0
+    rot = Euler((rot_euler[0] * 0.32, rot_euler[1] * 0.32, roll), "XYZ").to_matrix()
+    c = Vector(center)
+    if radii is not None:
+        rx, ry, rz = radii
+    else:
+        rx, ry, rz = 0.095 * scale, 0.048 * scale, 0.048 * scale
+    is_hero = (detail == "hero")
+
+    tmp = bmesh.new()
+    uv_t = _uv_layer(tmp)
+    col_t = _col_layer(tmp)
+
+    # 1. Outer Mitochondrial Membrane (OMM) — double-walled cutaway capsule opening +Z
+    bm_add_cutaway_dome(
+        tmp, (0.0, 0.0, 0.0), (rx, ry, rz), thickness=min(rx, ry) * 0.145,
+        cut_dir=(0.0, 0.04, 1.0), cut_dot=0.22,
+        u_segs=32 if is_hero else 24, v_segs=14 if is_hero else 10,
+        hex_outer=hex_outer, hex_inner=hex_inner, hex_rim="#eb896b",
+    )
+
+    # 2. Deep Curved Matrix Back Floor (strictly recessed BELOW z_top -> NEVER cuts across cristae!)
+    bm_add_cutaway_dome(
+        tmp, (0.0, 0.0, -rz * 0.14), (rx * 0.78, ry * 0.76, rz * 0.62),
+        thickness=min(rx, ry) * 0.05, cut_dir=(0.0, 0.02, 1.0), cut_dot=-0.16,
+        u_segs=24 if is_hero else 18, v_segs=8 if is_hero else 6,
+        hex_outer=hex_matrix, hex_inner=hex_matrix, hex_rim=hex_matrix,
+    )
+
+    # 3. SINGLE Continuous Folded Inner Mitochondrial Membrane (IMM) + Interleaved Cristae
+    a, b = rx * 0.76, ry * 0.74
+    n_top = 4 if is_hero else 3
+    n_bot = 3 if is_hero else 2
+    x_span = a * 0.62
+    top_xs = [-x_span + (2.0 * x_span) * i / max(1, n_top - 1) for i in range(n_top)]
+    bot_xs = [0.5 * (top_xs[i] + top_xs[i + 1]) for i in range(n_bot)]
+    cw = a * (0.088 if is_hero else 0.105)
+
+    def y_ell(xv):
+        return b * math.sqrt(max(0.12, 1.0 - (xv / a) ** 2))
+
+    raw_loop = []
+    # Left semicircular pole (CCW from top-left -> bottom-left)
+    for k in range(5):
+        ang = math.radians(130.0 + 100.0 * k / 4.0)
+        raw_loop.append((a * math.cos(ang), b * math.sin(ang)))
+
+    # Bottom edge (left -> right) with upward-folding cristae invaginations
+    for xb in bot_xs:
+        ye = y_ell(xb)
+        depth_y = ye * 0.44
+        raw_loop.append((xb - cw * 1.15, -y_ell(xb - cw * 1.15)))
+        raw_loop.append((xb - cw * 0.62, -ye * 0.76))
+        raw_loop.append((xb - cw * 0.78, depth_y * 0.72))
+        raw_loop.append((xb, depth_y))
+        raw_loop.append((xb + cw * 0.78, depth_y * 0.72))
+        raw_loop.append((xb + cw * 0.62, -ye * 0.76))
+        raw_loop.append((xb + cw * 1.15, -y_ell(xb + cw * 1.15)))
+
+    # Right semicircular pole (CCW from bottom-right -> top-right)
+    for k in range(5):
+        ang = math.radians(-50.0 + 100.0 * k / 4.0)
+        raw_loop.append((a * math.cos(ang), b * math.sin(ang)))
+
+    # Top edge (right -> left) with downward-folding cristae invaginations
+    for xt in reversed(top_xs):
+        ye = y_ell(xt)
+        depth_y = -ye * 0.44
+        raw_loop.append((xt + cw * 1.15, y_ell(xt + cw * 1.15)))
+        raw_loop.append((xt + cw * 0.62, ye * 0.76))
+        raw_loop.append((xt + cw * 0.78, depth_y * 0.72))
+        raw_loop.append((xt, depth_y))
+        raw_loop.append((xt - cw * 0.78, depth_y * 0.72))
+        raw_loop.append((xt - cw * 0.62, ye * 0.76))
+        raw_loop.append((xt - cw * 1.15, y_ell(xt - cw * 1.15)))
+
+    imm_pts = _chaikin_closed_2d(raw_loop, passes=2 if is_hero else 1)
+    n_imm = len(imm_pts)
+    half_th = min(rx * 0.0155, cw * 0.24)
+    z_top = rz * 0.14
+    rgba_imm_o = _srgb_rgba("#d98b54")
+    rgba_imm_i = _srgb_rgba(hex_imm)
+    rgba_imm_rim = _srgb_rgba("#ffd9a1")
+
+    top_o, top_i, bot_o, bot_i = [], [], [], []
+    for i in range(n_imm):
+        px, py = imm_pts[i]
+        p_prev = imm_pts[(i - 1) % n_imm]
+        p_next = imm_pts[(i + 1) % n_imm]
+        tx, ty = p_next[0] - p_prev[0], p_next[1] - p_prev[1]
+        tlen = math.hypot(tx, ty)
+        if tlen < 1e-8:
+            nx, ny = 0.0, 1.0
+        else:
+            # CCW loop -> inward (matrix-facing) normal is (-ty, tx)
+            nx, ny = -ty / tlen, tx / tlen
+        ox, oy = px - nx * half_th, py - ny * half_th
+        ix, iy = px + nx * half_th, py + ny * half_th
+        # Clamp strictly inside OMM back bowl
+        r2 = min(0.92, (px / (rx * 0.88)) ** 2 + (py / (ry * 0.86)) ** 2)
+        z_bot = -rz * 0.68 * math.sqrt(max(0.08, 1.0 - r2))
+        top_o.append(tmp.verts.new(B((ox, oy, z_top))))
+        top_i.append(tmp.verts.new(B((ix, iy, z_top))))
+        bot_o.append(tmp.verts.new(B((ox, oy, z_bot))))
+        bot_i.append(tmp.verts.new(B((ix, iy, z_bot))))
+
+    for i in range(n_imm):
+        inext = (i + 1) % n_imm
+        u0, u1 = i / n_imm, (i + 1) / n_imm
+        # Outer intermembrane-facing wall
+        _new_uv_face(tmp, uv_t, (bot_o[i], bot_o[inext], top_o[inext], top_o[i]),
+                     ((u0, 0.0), (u1, 0.0), (u1, 0.5), (u0, 0.5)), rgba_imm_o, col_t)
+        # Inner matrix-facing crista wall
+        _new_uv_face(tmp, uv_t, (top_i[i], top_i[inext], bot_i[inext], bot_i[i]),
+                     ((u0, 0.5), (u1, 0.5), (u1, 1.0), (u0, 1.0)), rgba_imm_i, col_t)
+        # Luminous cutaway top edge tracing the unbroken IMM ribbon
+        _new_uv_face(tmp, uv_t, (top_o[i], top_o[inext], top_i[inext], top_i[i]),
+                     ((u0, 0.45), (u1, 0.45), (u1, 0.55), (u0, 0.55)), rgba_imm_rim, col_t)
+
+    # 4. F0F1 ATP Synthase mushroom stalks lining crista ridges + circular mtDNA nucleoids + matrix granules
+    atp_r = min(rx, ry) * (0.044 if is_hero else 0.048)
+    for xt in top_xs:
+        ye = y_ell(xt)
+        tip_y = -ye * 0.44
+        bm_add_sphere(tmp, (xt, tip_y - atp_r * 1.45, -rz * 0.05), atp_r, segs=6, rings=5, hex_tint="#ffeb96")
+        if is_hero:
+            bm_add_sphere(tmp, (xt + cw * 0.95, 0.0, -rz * 0.14), atp_r * 0.90, segs=6, rings=4, hex_tint="#ffe27a")
+            bm_add_sphere(tmp, (xt - cw * 0.95, ye * 0.16, -rz * 0.16), atp_r * 0.88, segs=6, rings=4, hex_tint="#ffe27a")
+    for xb in bot_xs:
+        ye = y_ell(xb)
+        tip_y = ye * 0.44
+        bm_add_sphere(tmp, (xb, tip_y + atp_r * 1.45, -rz * 0.05), atp_r, segs=6, rings=5, hex_tint="#ffeb96")
+        if is_hero:
+            bm_add_sphere(tmp, (xb, -ye * 0.10, -rz * 0.24), atp_r * 0.85, segs=6, rings=4, hex_tint="#ffe27a")
+
+    # Circular double-stranded mtDNA plasmid rings resting on matrix floor
+    mtdna_sites = [(-a * 0.52, -b * 0.06, -rz * 0.34), (a * 0.52, b * 0.08, -rz * 0.34)] if is_hero else [(0.0, 0.0, -rz * 0.36)]
+    for mx, my, mz in mtdna_sites:
+        bm_add_torus(tmp, (mx, my, mz), (0.0, 0.0, 1.0), min(rx, ry) * 0.14, min(rx, ry) * 0.028,
+                     maj_segs=12 if is_hero else 9, min_segs=5, hex_tint="#8ff2e8")
+    # Electron-dense Ca2+-phosphate matrix granules
+    if is_hero:
+        for gx, gy in [(-a * 0.36, b * 0.28), (a * 0.34, -b * 0.26), (a * 0.02, -b * 0.28)]:
+            bm_add_sphere(tmp, (gx, gy, -rz * 0.28), min(rx, ry) * 0.055, segs=7, rings=5, hex_tint="#4a1811")
+
+    _append_transformed_bmesh(bm, tmp, rot, c)
     tmp.free()
 
-    # Serpentine internal cristae fold ribbon nestled strictly inside the open cutaway cavity
-    cr_local = []
-    for k in range(11):
-        u = -0.60 + 1.20 * (k / 10.0)
-        amp = 0.46 * math.sqrt(max(0.08, 1.0 - (u * 1.05) ** 2))
-        y_zig = amp * ry * (1.0 if k % 2 == 0 else -1.0)
-        cr_local.append(c + rot @ Vector((u * rx, y_zig, -0.006 * scale)))
-    cr_smooth = catmull_rom(cr_local, 3)
-    bm_add_tube(bm, cr_smooth, 0.0068 * scale, rings=6, cap_start=True, cap_end=True, hex_tint=hex_cristae)
+
+def bm_add_er_cisterna_open(bm, center_pts, z_back=-0.045, z_front=0.032, lumen_half=0.011, wall_th=0.0045,
+                            hex_outer="#3f9ea8", hex_lumen="#9be9f2", hex_rim="#65cdd6",
+                            add_ribosomes=True, ribo_scale=1.0, ribo_density=1, ribosome_out=None):
+    """3D double-walled open-lumen Rough ER (Nissl) cisterna sheet curving smoothly in XY with beveled
+    +Z cutaway lip revealing pale aqua ER lumen + sculpted polyribosome clusters (and optional GPU export)."""
+    pts = [Vector(p) for p in center_pts]
+    n = len(pts)
+    if n < 3:
+        return
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm)
+    co = _srgb_rgba(hex_outer)
+    cl = _srgb_rgba(hex_lumen)
+    cr = _srgb_rgba(hex_rim)
+
+    # Cross-section U-trough (opening +Z): 10 profile vertices around closed thin wall of the U!
+    # Local 2D frame at each spine point: `rad` = in-plane radial normal (perp to tangent in XY), `upz` = (0,0,1).
+    # Profile loop goes: left-rim-out -> left-bottom-out -> bottom-mid-out -> right-bottom-out -> right-rim-out
+    #                 -> right-rim-in -> right-bottom-in -> bottom-mid-in -> left-bottom-in -> left-rim-in
+    rings = []
+    out_r_list = []
+    for i, p in enumerate(pts):
+        t = i / (n - 1)
+        tang = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)])
+        tang.z = 0.0
+        if tang.length < 1e-6:
+            tang = Vector((1, 0, 0))
+        tang.normalize()
+        rad = Vector((-tang.y, tang.x, 0.0))
+        # Taper smoothly at both ends into rounded biological pouch tips
+        env = 0.34 + 0.66 * (math.sin(math.pi * max(0.01, min(0.99, t))) ** 0.55)
+        lw = lumen_half * env
+        ow = lw + wall_th
+        z_f = p.z + z_front * (0.65 + 0.35 * env)
+        z_b = p.z + z_back * (0.60 + 0.40 * env)
+        z_bi = z_b + wall_th * 1.15
+        prof = [
+            p - rad * ow + Vector((0, 0, z_f - p.z)),
+            p - rad * (ow * 0.92) + Vector((0, 0, z_b - p.z + (z_f - z_b) * 0.14)),
+            p + Vector((0, 0, z_b - p.z)),
+            p + rad * (ow * 0.92) + Vector((0, 0, z_b - p.z + (z_f - z_b) * 0.14)),
+            p + rad * ow + Vector((0, 0, z_f - p.z)),
+            p + rad * lw + Vector((0, 0, z_f - p.z)),
+            p + rad * (lw * 0.86) + Vector((0, 0, z_bi - p.z + (z_f - z_bi) * 0.14)),
+            p + Vector((0, 0, z_bi - p.z)),
+            p - rad * (lw * 0.86) + Vector((0, 0, z_bi - p.z + (z_f - z_bi) * 0.14)),
+            p - rad * lw + Vector((0, 0, z_f - p.z)),
+        ]
+        rings.append([bm.verts.new(B(q)) for q in prof])
+        out_r_list.append((p, rad, ow, z_f, z_b, env))
+
+    # Color code profile faces: 0..3 outer membrane, 4 & 9 cutaway bevel rims, 5..8 inner ER lumen!
+    prof_cols = [co, co, co, co, cr, cl, cl, cl, cl, cr]
+    m_p = 10
+    for i in range(n - 1):
+        u0, u1 = i / (n - 1), (i + 1) / (n - 1)
+        ra, rb = rings[i], rings[i + 1]
+        for k in range(m_p):
+            kn = (k + 1) % m_p
+            _new_uv_face(bm, uv_lay, (ra[k], ra[kn], rb[kn], rb[k]),
+                         ((u0, k / m_p), (u0, (k + 1) / m_p), (u1, (k + 1) / m_p), (u1, k / m_p)),
+                         prof_cols[k], col_lay)
+
+    # Rounded pouch end caps at start & end (closed cleanly with zero open holes!)
+    for end_idx, sign in ((0, -1.0), (n - 1, 1.0)):
+        r_ring = rings[end_idx]
+        p, rad, ow, z_f, z_b, env = out_r_list[end_idx]
+        tang = (pts[min(end_idx + 1, n - 1)] - pts[max(end_idx - 1, 0)]).normalized()
+        c_end = bm.verts.new(B(p + tang * (sign * ow * 0.85) + Vector((0, 0, 0.5 * (z_f + z_b) - p.z))))
+        for k in range(m_p):
+            kn = (k + 1) % m_p
+            tri = (c_end, r_ring[kn], r_ring[k]) if sign < 0 else (c_end, r_ring[k], r_ring[kn])
+            _new_uv_face(bm, uv_lay, tri, ((0.5, 0.5), (0.8, 0.5), (0.5, 0.8)), cr, col_lay)
+
+    # Studded 80S polyribosome clusters along both cytosolic faces & cutaway rim shoulders
+    if add_ribosomes or ribosome_out is not None:
+        step = max(1, 2 // max(1, ribo_density))
+        rr = 0.0068 * ribo_scale
+        for i in range(1, n - 1, step):
+            p, rad, ow, z_f, z_b, env = out_r_list[i]
+            for side in (-1.0, 1.0):
+                z_r = z_f - 0.004 * ribo_scale if (i + (1 if side > 0 else 0)) % 2 == 0 else (z_f * 0.55 + z_b * 0.45)
+                rpos = Vector((p.x + rad.x * side * (ow + rr * 0.52), p.y + rad.y * side * (ow + rr * 0.52), z_r))
+                if ribosome_out is not None:
+                    ribosome_out.extend([round(rpos.x, 4), round(rpos.y, 4), round(rpos.z, 4),
+                                         round(rad.x * side, 3), round(rad.y * side, 3), 0.25])
+                if add_ribosomes and (i % (2 if ribo_density <= 1 else 1) == 1 or ribo_density >= 2):
+                    # Sculpted bi-lobed 80S ribosome (large 60S + smaller 40S cap)
+                    bm_add_sphere(bm, rpos, rr, segs=6, rings=4, hex_tint="#aef7ee")
+                    if ribo_density >= 2 and i % 2 == 1:
+                        bm_add_sphere(bm, rpos + rad * (side * rr * 0.65) + Vector((0, 0, rr * 0.35)),
+                                      rr * 0.68, segs=5, rings=4, hex_tint="#d9fff9")
+
+
+def bm_add_golgi_dictyosome(bm, center, scale=1.0, n_layers=4, bud_phase=0.5, detail="standard",
+                            facing_dir=(-1.0, 0.0), rot_z=0.0):
+    """Cupped fenestrated cis -> medial -> trans Golgi dictyosome with dumbbell-swollen rims,
+    visible cutaway lumens, incoming COPII vesicles, and morph-ready trans-Golgi budding necks."""
+    sc = Vector(center)
+    s = scale
+    is_hero = (detail == "hero")
+    cz, sz = math.cos(rot_z), math.sin(rot_z)
+
+    def xform(lx, ly, lz):
+        return sc + Vector((lx * cz - ly * sz, lx * sz + ly * cz, lz))
+
+    # Color progression from cis (warm amber) -> medial -> trans-Golgi network (luminous cream-gold)
+    outer_cols = ["#d69232", "#e3a73e", "#f0be54", "#fad46e", "#ffe38c"]
+    lumen_cols = ["#f5c878", "#fad78c", "#ffe5a3", "#fff0bf", "#fff7d6"]
+
+    steps = 22 if is_hero else 16
+    for li in range(n_layers):
+        frac_l = li / max(1, n_layers - 1)
+        # Concave-to-convex saucer curve arching around local (-X = cis, +X = trans)
+        r_arc = (0.28 + li * 0.044) * s
+        span = (0.64 - li * 0.045)  # half-angle in radians
+        z_l = (0.015 - li * 0.008) * s
+        pts = []
+        for k in range(steps):
+            t = k / (steps - 1)
+            a = -span + 2.0 * span * t
+            # Organic saucer curvature + gentle fenestrated wave
+            x_loc = (r_arc * math.cos(a) - 0.31 * s) + 0.008 * s * math.sin(t * math.pi * 3.0 + li)
+            y_loc = r_arc * math.sin(a)
+            z_loc = z_l + 0.014 * s * math.sin(t * math.pi)
+            pts.append(xform(x_loc, y_loc, z_loc))
+
+        # Classic Golgi dumbbell profile: narrow waist in middle, plump rounded bulbous rims at BOTH ends!
+        uv_lay = _uv_layer(bm)
+        col_lay = _col_layer(bm)
+        co = _srgb_rgba(outer_cols[min(li, len(outer_cols) - 1)])
+        cl = _srgb_rgba(lumen_cols[min(li, len(lumen_cols) - 1)])
+        cr = _srgb_rgba("#ffe9a6")
+        rings = []
+        end_data = []
+        for i, p in enumerate(pts):
+            t = i / (steps - 1)
+            tang = (pts[min(i + 1, steps - 1)] - pts[max(i - 1, 0)])
+            tang.z = 0.0
+            tang = tang.normalized() if tang.length > 1e-6 else Vector((0, 1, 0))
+            rad = Vector((tang.y, -tang.x, 0.0))  # outward toward +X (trans face)
+            # Bulbous dumbbell rim swelling right at the cisterna ends (zero sharp point pinch!)
+            rim_bulge = 1.0 + 1.05 * (math.exp(-((t / 0.16) ** 2)) + math.exp(-(((1.0 - t) / 0.16) ** 2)))
+            end_soft = 0.72 + 0.28 * (math.sin(math.pi * max(0.02, min(0.98, t))) ** 0.25)
+            lw = 0.0072 * s * rim_bulge * end_soft
+            w_th = 0.0038 * s
+            ow = lw + w_th
+            zf = p.z + (0.022 + 0.005 * frac_l) * s * end_soft
+            zb = p.z - (0.030 + 0.007 * frac_l) * s * end_soft
+            zbi = zb + w_th * 1.1
+            prof = [
+                p - rad * ow + Vector((0, 0, zf - p.z)),
+                p - rad * (ow * 0.90) + Vector((0, 0, zb - p.z + (zf - zb) * 0.16)),
+                p + Vector((0, 0, zb - p.z)),
+                p + rad * (ow * 0.90) + Vector((0, 0, zb - p.z + (zf - zb) * 0.16)),
+                p + rad * ow + Vector((0, 0, zf - p.z)),
+                p + rad * lw + Vector((0, 0, zf - p.z)),
+                p + rad * (lw * 0.84) + Vector((0, 0, zbi - p.z + (zf - zbi) * 0.16)),
+                p + Vector((0, 0, zbi - p.z)),
+                p - rad * (lw * 0.84) + Vector((0, 0, zbi - p.z + (zf - zbi) * 0.16)),
+                p - rad * lw + Vector((0, 0, zf - p.z)),
+            ]
+            rings.append([bm.verts.new(B(q)) for q in prof])
+            end_data.append((p, rad, ow, zf, zb))
+
+        pcols = [co, co, co, co, cr, cl, cl, cl, cl, cr]
+        for i in range(steps - 1):
+            u0, u1 = i / (steps - 1), (i + 1) / (steps - 1)
+            ra, rb = rings[i], rings[i + 1]
+            for k in range(10):
+                kn = (k + 1) % 10
+                _new_uv_face(bm, uv_lay, (ra[k], ra[kn], rb[kn], rb[k]),
+                             ((u0, k / 10), (u0, (k + 1) / 10), (u1, (k + 1) / 10), (u1, k / 10)),
+                             pcols[k], col_lay)
+        for ei, sign in ((0, -1.0), (steps - 1, 1.0)):
+            r_r = rings[ei]
+            p, rad, ow, zf, zb = end_data[ei]
+            tang = (pts[min(ei + 1, steps - 1)] - pts[max(ei - 1, 0)]).normalized()
+            ce = bm.verts.new(B(p + tang * (sign * ow * 0.85) + Vector((0, 0, 0.5 * (zf + zb) - p.z))))
+            for k in range(10):
+                kn = (k + 1) % 10
+                tri = (ce, r_r[kn], r_r[k]) if sign < 0 else (ce, r_r[k], r_r[kn])
+                _new_uv_face(bm, uv_lay, tri, ((0.5, 0.5), (0.8, 0.5), (0.5, 0.8)), cr, col_lay)
+            # Rounded swollen fenestrated rim bulb capping each cisterna end cleanly!
+            bm_add_ellipsoid(bm, p + tang * (sign * ow * 0.42), (ow * 1.15, ow * 1.10, (zf - zb) * 0.44),
+                             u_segs=8, v_segs=6, hex_tint=outer_cols[min(li, len(outer_cols) - 1)])
+
+        # Active budding necks on medial/trans rims (topology-identical across bud_phase 0..1 for 3D morphing!)
+        if li >= n_layers - 2:
+            for ei, d_y in ((0, -1.0), (steps - 1, 1.0)):
+                p_tip = pts[ei]
+                bud_dir = (xform(0.82, d_y * 0.58, 0.12) - sc).normalized()
+                neck_len = (0.014 + 0.028 * bud_phase) * s
+                neck_r = (0.0085 - 0.0042 * bud_phase) * s
+                head_r = (0.011 + 0.008 * bud_phase) * s
+                p_mid = p_tip + bud_dir * (neck_len * 0.55)
+                p_head = p_tip + bud_dir * neck_len
+                bm_add_tube(bm, [p_tip, p_mid, p_head], lambda t, nr=neck_r: nr * (1.15 - 0.35 * math.sin(math.pi * t)),
+                            rings=7, cap_start=False, cap_end=False, hex_tint="#fce18d")
+                bm_add_sphere(bm, p_head + bud_dir * (head_r * 0.55), head_r, segs=10 if is_hero else 7, rings=7 if is_hero else 5,
+                              hex_tint="#ffefad")
+
+    # Trans-Golgi secretory cargo vesicles detaching toward axon hillock + incoming COPII vesicles on cis face
+    tgn_ves = [
+        (0.24 + 0.025 * bud_phase, 0.02, 0.02, 0.019),
+        (0.22 + 0.020 * bud_phase, -0.14, 0.01, 0.016),
+        (0.21 + 0.022 * bud_phase, 0.15, 0.02, 0.017),
+    ]
+    if is_hero:
+        tgn_ves.extend([
+            (0.28 + 0.030 * bud_phase, -0.06, 0.03, 0.015),
+            (0.27 + 0.025 * bud_phase, 0.09, -0.01, 0.014),
+        ])
+    for vx, vy, vz, vr in tgn_ves:
+        bm_add_sphere(bm, xform(vx * s, vy * s, vz * s), vr * s, segs=10 if is_hero else 7, rings=7 if is_hero else 5, hex_tint="#fff0b3")
+    # Incoming teal-gold COPII vesicles on concave cis face
+    for cx_v, cy_v, cz_v in [(-0.08, 0.08, 0.01), (-0.09, -0.09, 0.00)]:
+        bm_add_sphere(bm, xform(cx_v * s, cy_v * s, cz_v * s), 0.012 * s, segs=7, rings=5, hex_tint="#8de0d6")
+
+
+def bm_add_ultrastructural_nucleus(bm_nuc, bm_nl, nuc_c, nuc_r, scale=1.0, seed=1.0, detail="standard",
+                                   cut_dir=(0.06, 0.05, 0.996), cut_dot=0.24):
+    """Double-membrane Nuclear Envelope (ONM + perinuclear space + INM), inner nuclear lamina lattice,
+    envelope-mounted octagonal 8-fold Nuclear Pore Complexes (NEVER on cut rim!), peripheral heterochromatin
+    plaques, silky 32-seg beaded euchromatin loops, AND cutaway tripartite Nucleolus (FC / DFC / GC)."""
+    nc = Vector(nuc_c)
+    rx, ry, rz = nuc_r
+    s = scale
+    is_hero = (detail == "hero")
+    cd = Vector(cut_dir).normalized()
+
+    # 1. Outer Nuclear Membrane (ONM) cutaway shell
+    bm_add_cutaway_dome(
+        bm_nuc, nc, (rx, ry, rz), thickness=0.011 * s, cut_dir=cd, cut_dot=cut_dot,
+        u_segs=42 if is_hero else 30, v_segs=20 if is_hero else 15,
+        hex_outer="#8c74c7", hex_inner="#452f78", hex_rim="#b8a4eb",
+    )
+    # 2. Inner Nuclear Membrane (INM) concentric shell separated by a visible perinuclear space groove!
+    bm_add_cutaway_dome(
+        bm_nuc, nc, (rx * 0.905, ry * 0.905, rz * 0.905), thickness=0.009 * s, cut_dir=cd, cut_dot=cut_dot + 0.03,
+        u_segs=38 if is_hero else 26, v_segs=18 if is_hero else 13,
+        hex_outer="#4e3785", hex_inner="#5f4699", hex_rim="#9b84d4",
+    )
+
+    # 3. Inner Nuclear Lamina subtle fibrous meshwork hugging the INM interior (strictly curved along spherical shell!)
+    n_lam = 6 if is_hero else 4
+    for li in range(n_lam):
+        phi0 = li * (math.pi / n_lam) + seed * 0.4
+        lpts = []
+        for k in range(15):
+            th = -1.05 + 2.10 * (k / 14.0)
+            d = Vector((math.sin(th) * math.cos(phi0), math.sin(th) * math.sin(phi0), -math.cos(th))).normalized()
+            if d.dot(cd) < cut_dot - 0.16:
+                lpts.append(nc + Vector((d.x * rx * 0.86, d.y * ry * 0.86, d.z * rz * 0.86)))
+        if len(lpts) >= 4:
+            bm_add_tube(bm_nuc, catmull_rom(lpts, 2), 0.0026 * s, rings=5, hex_tint="#7c65b8")
+
+    # 4. Flattened Peripheral Condensed Heterochromatin Plaques hugging the INM wall (authentic TEM plaques, NOT round balls!)
+    n_het = 7 if is_hero else 4
+    for hi in range(n_het):
+        ang = hi * (2.0 * math.pi / n_het) + seed * 0.9
+        lat = -0.32 - 0.32 * ((hi % 3) / 2.0)
+        r_xy = math.sqrt(max(0.1, 1.0 - lat * lat))
+        d = Vector((r_xy * math.cos(ang), r_xy * math.sin(ang), lat)).normalized()
+        if d.dot(cd) < cut_dot - 0.22:
+            hp = nc + Vector((d.x * rx * 0.84, d.y * ry * 0.84, d.z * rz * 0.84))
+            # Orient plaque flat against the inner wall tangent plane (thin radially!)
+            rot_q = d.to_track_quat("Z", "Y").to_euler("XYZ")
+            bm_add_ellipsoid(bm_nuc, hp, (0.042 * s, 0.032 * s, 0.011 * s),
+                             u_segs=9, v_segs=6, noise_amp=0.14, seed=hi + seed,
+                             rot_euler=(rot_q.x, rot_q.y, rot_q.z), hex_tint="#483180")
+
+    # 5. Envelope-Embedded Octagonal 8-Fold Symmetric Nuclear Pore Complexes (strictly on envelope, NEVER on flat cut rim!)
+    n_npc = 32 if is_hero else 18
+    for k in range(n_npc):
+        phi = k * 2.399963 + seed
+        yy = 0.92 - (k / max(1, n_npc - 1)) * 1.84
+        rr_xy = math.sqrt(max(0.0, 1.0 - yy * yy))
+        d = Vector((rr_xy * math.cos(phi), yy, rr_xy * math.sin(phi))).normalized()
+        dp = d.dot(cd)
+        # Keep strictly off the flat cut bevel (dp < cut_dot - 0.10)!
+        if dp < cut_dot - 0.11:
+            p_out = nc + Vector((d.x * rx * 1.005, d.y * ry * 1.005, d.z * rz * 1.005))
+            if is_hero:
+                # True 8-subunit octagonal NPC rosette + recessed central transporter plug!
+                ref = Vector((1, 0, 0)) if abs(d.x) < 0.9 else Vector((0, 1, 0))
+                u_v = (ref - d * d.dot(ref)).normalized()
+                v_v = d.cross(u_v).normalized()
+                for sub_i in range(8):
+                    sa = sub_i * (math.pi * 0.25)
+                    sp = p_out + (u_v * math.cos(sa) + v_v * math.sin(sa)) * (0.0155 * s)
+                    bm_add_sphere(bm_nuc, sp, 0.0052 * s, segs=5, rings=4, hex_tint="#ded2ff")
+                bm_add_sphere(bm_nuc, p_out - d * (0.004 * s), 0.0048 * s, segs=5, rings=4, hex_tint="#5a4194")
+                # Matching inner nuclear basket ring on INM side for visible interior pores
+                if dp < -0.20:
+                    p_in = nc + Vector((d.x * rx * 0.86, d.y * ry * 0.86, d.z * rz * 0.86))
+                    bm_add_torus(bm_nuc, p_in, d, 0.013 * s, 0.0034 * s, maj_segs=8, min_segs=4, hex_tint="#c9baf5")
+            else:
+                bm_add_torus(bm_nuc, p_out, d, 0.014 * s, 0.0042 * s, maj_segs=8, min_segs=5, hex_tint="#d6c8fa")
+
+    # 6. Silky 32-Segment Beaded Euchromatin Loops (ZERO faceted polygon elbows!)
+    n_chr = 7 if is_hero else 5
+    for ci in range(n_chr):
+        a0 = ci * (2.0 * math.pi / n_chr) + seed * 0.6
+        ctrl = []
+        for k in range(7):
+            t = k / 6.0
+            a = a0 + t * 2.55 + 0.22 * math.sin(t * math.pi * 2.0 + ci)
+            rad_xy = (0.48 + 0.22 * math.sin(t * math.pi * 1.5 + ci * 1.1))
+            z_f = -0.22 - 0.34 * math.sin(t * math.pi) + 0.08 * math.cos(t * math.pi * 3.0 + ci)
+            ctrl.append(nc + Vector((math.cos(a) * rx * rad_xy, math.sin(a) * ry * rad_xy, rz * z_f)))
+        smooth_c = catmull_rom(ctrl, 5 if is_hero else 4)
+        bm_add_tube(
+            bm_nuc, smooth_c,
+            lambda t, sc_l=s: (0.0024 + 0.0044 * (math.sin(math.pi * t) ** 0.75)) * (1.0 + 0.18 * math.sin(t * 34.0)) * sc_l,
+            rings=7 if is_hero else 6, hex_tint="#b29fe0" if ci % 2 == 0 else "#9e88d4",
+        )
+
+    # 7. Tripartite Cutaway Nucleolus: Bumpy Granular Component (GC) + Asymmetric Fibrillar Centers (FC) + sinuous DFC strands!
+    nl_c = nc + Vector((0.015 * s, 0.010 * s, -0.025 * s))
+    nl_r = (0.088 * s, 0.082 * s, 0.082 * s)
+    bm_add_cutaway_dome(
+        bm_nl, nl_c, nl_r, thickness=0.018 * s, cut_dir=(0.18, 0.10, 0.978), cut_dot=0.44,
+        u_segs=26 if is_hero else 18, v_segs=14 if is_hero else 10,
+        lump_fn=lambda d: 1.0 + 0.09 * math.sin(6 * math.atan2(d.y, d.x)) * math.cos(4 * d.z),
+        hex_outer="#c76898", hex_inner="#87315e", hex_rim="#e38db7",
+    )
+    # Asymmetric organic Fibrillar Centers (FC) + sinuous Dense Fibrillar Component (DFC) transcriptional loops (authentic TEM!)
+    fc_specs = [((-0.020, 0.014, -0.008), 0.019), ((0.022, -0.016, -0.014), 0.014), ((0.004, 0.026, -0.018), 0.012)]
+    for fi, ((fx, fy, fz), fr) in enumerate(fc_specs):
+        fc_p = nl_c + Vector((fx * s, fy * s, fz * s))
+        bm_add_ellipsoid(bm_nl, fc_p, (fr * 1.12 * s, fr * 0.92 * s, fr * 0.88 * s),
+                         u_segs=9 if is_hero else 7, v_segs=6 if is_hero else 5,
+                         rot_euler=(0.0, 0.0, fi * 1.1), hex_tint="#f2bdd8")
+        # Sinuous C-shaped DFC crescent hugging each FC
+        dfc_pts = []
+        for k in range(8):
+            a = fi * 2.1 + k * 0.68
+            dfc_pts.append(fc_p + Vector((math.cos(a) * (fr + 0.009) * s, math.sin(a) * (fr + 0.008) * s, 0.006 * math.sin(k) * s)))
+        bm_add_tube(bm_nl, catmull_rom(dfc_pts, 2), 0.0052 * s, rings=6, hex_tint="#6e1d49")
+
+
+def bm_add_smooth_er_network(bm, branch_specs, base_r=0.014, hex_start="#49b5ad", hex_end="#7be0d7"):
+    """Anastomosing branching tubular Smooth ER (SER) Ca2+ store network."""
+    for idx, ctrl in enumerate(branch_specs):
+        pts = catmull_rom(ctrl, 5)
+        bm_add_tube(
+            bm, pts,
+            lambda t, r0=base_r, ix=idx: r0 * (0.95 - 0.25 * t + 0.16 * math.sin(t * math.pi * 4.0 + ix)),
+            rings=9, cap_start=True, cap_end=True,
+            color_fn=lambda t: lerp_hex_srgb(hex_start, hex_end, t),
+        )
+        # Smooth junction bead at branch roots so Y-forks blend seamlessly
+        bm_add_sphere(bm, pts[0], base_r * 1.15, segs=7, rings=5, hex_tint=hex_start)
+
+
+def bm_add_lysosome(bm, center, radius=0.052, detail="standard", is_mvb=False):
+    """Cutaway acidic Lysosome (glycocalyx-lined rim, V-ATPase knobs, enzyme lumen) or Multivesicular Body (MVB)."""
+    c = Vector(center)
+    is_hero = (detail == "hero")
+    if is_mvb:
+        bm_add_cutaway_dome(
+            bm, c, (radius * 1.12, radius * 1.05, radius * 1.05), thickness=radius * 0.16,
+            cut_dir=(0.06, 0.06, 0.996), cut_dot=0.25,
+            u_segs=22 if is_hero else 16, v_segs=12 if is_hero else 8,
+            hex_outer="#9e5a96", hex_inner="#542752", hex_rim="#d49ad0",
+        )
+        # Intraluminal vesicles (ILVs) packed inside the MVB cavity
+        for ix, iy, iz, ir in [
+            (-0.32, 0.22, -0.05, 0.24), (0.28, 0.24, -0.08, 0.22), (0.0, -0.02, -0.14, 0.25),
+            (-0.26, -0.28, -0.04, 0.21), (0.30, -0.22, -0.06, 0.23), (0.02, 0.34, -0.12, 0.19),
+        ]:
+            bm_add_sphere(bm, c + Vector((ix * radius, iy * radius, iz * radius)), ir * radius,
+                          segs=8 if is_hero else 6, rings=6 if is_hero else 4, hex_tint="#e6b0e0")
+    else:
+        bm_add_cutaway_dome(
+            bm, c, (radius, radius * 0.96, radius * 0.96), thickness=radius * 0.20,
+            cut_dir=(0.05, 0.05, 0.997), cut_dot=0.24,
+            u_segs=22 if is_hero else 16, v_segs=12 if is_hero else 8,
+            hex_outer="#c75274", hex_inner="#661d34", hex_rim="#f2a6bc",
+        )
+        # Acidic hydrolytic enzyme core granules inside cutaway lumen
+        for ix, iy, iz, ir in [
+            (-0.22, 0.16, -0.10, 0.26), (0.20, -0.14, -0.08, 0.24),
+            (0.06, 0.24, -0.16, 0.20), (-0.18, -0.22, -0.14, 0.22), (0.0, -0.02, -0.18, 0.28),
+        ]:
+            bm_add_sphere(bm, c + Vector((ix * radius, iy * radius, iz * radius)), ir * radius,
+                          segs=7, rings=5, hex_tint="#eb8da8" if ix > 0 else "#d66b8a")
+        # Surface V-ATPase proton pump knobs around outer shoulder
+        for k in range(8 if is_hero else 5):
+            a = k * (2.0 * math.pi / (8 if is_hero else 5))
+            kp = c + Vector((math.cos(a) * radius * 1.02, math.sin(a) * radius * 0.98, -radius * 0.12))
+            bm_add_sphere(bm, kp, radius * 0.12, segs=6, rings=4, hex_tint="#ffd9e5")
+
+
+def bm_add_peroxisome(bm, center, radius=0.044, detail="standard"):
+    """Cutaway Peroxisome with signature geometric octahedral/rhombic crystalline catalase core!"""
+    c = Vector(center)
+    is_hero = (detail == "hero")
+    bm_add_cutaway_dome(
+        bm, c, (radius, radius, radius), thickness=radius * 0.17,
+        cut_dir=(0.04, 0.05, 0.998), cut_dot=0.24,
+        u_segs=20 if is_hero else 15, v_segs=11 if is_hero else 8,
+        hex_outer="#52a674", hex_inner="#285e3e", hex_rim="#96e0b4",
+    )
+    # Unmistakable crystalline urate-oxidase / catalase geometric rhombic-octahedral core!
+    uv_lay = _uv_layer(bm)
+    col_lay = _col_layer(bm)
+    cr_col_a = _srgb_rgba("#cffce4")
+    cr_col_b = _srgb_rgba("#9cebc2")
+    cr = radius * 0.48
+    cz_off = -radius * 0.10
+    v_top = bm.verts.new(B(c + Vector((0.0, 0.0, cz_off + cr * 0.85))))
+    v_bot = bm.verts.new(B(c + Vector((0.0, 0.0, cz_off - cr * 0.85))))
+    eq = [
+        bm.verts.new(B(c + Vector((cr * 1.05, 0.0, cz_off)))),
+        bm.verts.new(B(c + Vector((0.0, cr * 0.82, cz_off)))),
+        bm.verts.new(B(c + Vector((-cr * 1.05, 0.0, cz_off)))),
+        bm.verts.new(B(c + Vector((0.0, -cr * 0.82, cz_off)))),
+    ]
+    for k in range(4):
+        kn = (k + 1) % 4
+        _new_uv_face(bm, uv_lay, (v_top, eq[k], eq[kn]), ((0.5, 1), (0, 0.5), (1, 0.5)), cr_col_a if k % 2 == 0 else cr_col_b, col_lay)
+        _new_uv_face(bm, uv_lay, (v_bot, eq[kn], eq[k]), ((0.5, 0), (1, 0.5), (0, 0.5)), cr_col_b, col_lay)
+
+
+def bm_add_centrosome_pair(bm, center, scale=1.0, detail="standard"):
+    """Orthogonal paired 9x3 microtubule-triplet centrioles (mother + daughter at 90 deg) + radiating aster."""
+    c = Vector(center)
+    s = scale
+    is_hero = (detail == "hero")
+
+    def add_centriole(origin, axis_dir, length, barrel_r, with_appendages=False):
+        ax = Vector(axis_dir).normalized()
+        ref = Vector((0, 0, 1)) if abs(ax.z) < 0.85 else Vector((1, 0, 0))
+        u = (ref - ax * ax.dot(ref)).normalized()
+        v = ax.cross(u).normalized()
+        o = Vector(origin)
+        # 9-fold pinwheel of angled microtubule triplets!
+        n_blades = 9
+        n_sub = 3 if is_hero else 2
+        for bi in range(n_blades):
+            ang = bi * (2.0 * math.pi / n_blades)
+            rad_d = u * math.cos(ang) + v * math.sin(ang)
+            tan_d = -u * math.sin(ang) + v * math.cos(ang)
+            # Classic ~35-deg pinwheel blade pitch
+            blade_d = (rad_d * 0.65 + tan_d * 0.76).normalized()
+            for ti in range(n_sub):
+                offset = rad_d * barrel_r + blade_d * ((ti - 0.5 * (n_sub - 1)) * 0.0085 * s)
+                p0 = o + offset - ax * (length * 0.5)
+                p1 = o + offset + ax * (length * 0.5)
+                bm_add_tube(bm, [p0, p1], 0.0044 * s, rings=5, hex_tint="#7ce6d8" if ti == 0 else "#5dc4b8")
+            if with_appendages and is_hero and bi % 2 == 0:
+                ap0 = o + rad_d * (barrel_r * 1.15) + ax * (length * 0.34)
+                ap1 = ap0 + rad_d * (0.018 * s) + ax * (0.008 * s)
+                bm_add_tube(bm, [ap0, ap1], 0.0038 * s, rings=5, hex_tint="#bffaf2")
+        # Inner cartwheel hub ring
+        bm_add_torus(bm, o - ax * (length * 0.34), ax, barrel_r * 0.42, 0.0035 * s, maj_segs=9, min_segs=4, hex_tint="#b2f5ec")
+
+    # Mother centriole (tilted oblique) & Daughter centriole (strictly orthogonal at 90 deg!)
+    add_centriole(c + Vector((-0.022 * s, 0.018 * s, 0.0)), (0.35, 0.88, 0.32), 0.088 * s, 0.024 * s, with_appendages=True)
+    add_centriole(c + Vector((0.028 * s, -0.022 * s, -0.006 * s)), (0.88, -0.38, 0.26), 0.078 * s, 0.022 * s, with_appendages=False)
+    # Short radiating gamma-tubulin aster stubs
+    for adeg in (20, 80, 145, 210, 275, 330):
+        a = math.radians(adeg)
+        d = Vector((math.cos(a), math.sin(a), 0.18 * math.sin(a * 2.0))).normalized()
+        bm_add_tube(bm, [c + d * (0.040 * s), c + d * (0.095 * s)],
+                    lambda t, sc_l=s: (0.0042 * (1.0 - 0.55 * t)) * sc_l, rings=5, hex_tint="#99ebe2")
+
+
+def bm_add_free_polyribosomes(bm, centers, scale=1.0, ribosome_out=None):
+    """Curved cytosolic mRNA loops threaded with spiral 80S polyribosome rosettes."""
+    s = scale
+    for ci, ctr in enumerate(centers):
+        c = Vector(ctr)
+        pts = []
+        for k in range(7):
+            t = k / 6.0
+            a = ci * 1.4 + t * 3.6
+            r = (0.018 + 0.012 * t) * s
+            pts.append(c + Vector((math.cos(a) * r, math.sin(a) * r, 0.005 * math.sin(t * math.pi) * s)))
+        sm = catmull_rom(pts, 3)
+        bm_add_tube(bm, sm, 0.0020 * s, rings=4, hex_tint="#d9c4ff")
+        for rk in range(0, len(sm), max(1, len(sm) // 5)):
+            rp = sm[rk]
+            bm_add_sphere(bm, rp, 0.0062 * s, segs=6, rings=4, hex_tint="#88ebd8")
+            bm_add_sphere(bm, rp + Vector((0.0, 0.0, 0.0048 * s)), 0.0042 * s, segs=5, rings=4, hex_tint="#c7fff5")
+            if ribosome_out is not None:
+                ribosome_out.extend([round(rp.x, 4), round(rp.y, 4), round(rp.z, 4), 0.0, 0.0, 1.0])
 
 
 def bm_add_dendritic_spine(bm, base_pt, out_dir, scale=1.0, hex_tint="#dfaa7b", hex_psd="#f5ce92", wave_uv=None):
@@ -885,133 +1557,134 @@ def bm_add_dendritic_spine(bm, base_pt, out_dir, scale=1.0, hex_tint="#dfaa7b", 
 
 def add_standard_soma_organelles(soma_c, soma_r=0.52, seed=1.0, with_nissl=True, with_mito=True,
                                  with_golgi=True, with_cytosol=True, soma_radii=None):
-    """Build publication-grade nested soma organelles + translucent Cytoplasm_gel strictly inside the cutaway soma."""
+    """Build Cryo-ET nested soma organelles (double-envelope Nucleus + tripartite Nucleolus,
+    open-lumen fenestrated Nissl Rough ER + perinuclear bridges, continuous-IMM Mitochondria,
+    cupped dumbbell Golgi dictyosome, Lysosomes/Peroxisomes, & Cytoplasm_gel) strictly inside the cutaway soma."""
     sc = Vector(soma_c)
     s = soma_r / 0.62
 
-    # 1. Cutaway Nucleus with organic wispy chromatin ribbons + nuclear pore complexes
-    nuc_c = sc + Vector((-0.03 * s, 0.04 * s, -0.04 * s))
-    nuc_r = (0.24 * s, 0.21 * s, 0.19 * s)
+    # 1 & 2. Double-Envelope Nucleus (with nuclear lamina, envelope NPCs, heterochromatin & smooth 32-seg chromatin) + Tripartite Nucleolus
+    nuc_c = sc + Vector((-0.03 * s, 0.03 * s, -0.05 * s))
+    nuc_r = (0.22 * s, 0.20 * s, 0.18 * s)
     bm_nuc = bmesh.new()
-    bm_add_cutaway_dome(
-        bm_nuc, nuc_c, nuc_r, thickness=0.024 * s, cut_dir=(0.04, 0.05, 1.0),
-        cut_dot=0.22, u_segs=30, v_segs=16,
-        hex_outer="#846eb5", hex_inner="#5f4a8f", hex_rim="#a894d6",
-    )
-    # Nuclear pore rings around cutaway perimeter and surface
-    for k in range(14):
-        a = k * 2.0 * math.pi / 14.0 + seed
-        p_pt = nuc_c + Vector((math.cos(a) * nuc_r[0] * 0.93, math.sin(a) * nuc_r[1] * 0.93, 0.04 * s))
-        bm_add_sphere(bm_nuc, p_pt, 0.011 * s, segs=7, rings=5, hex_tint="#c9b8f0")
-    # Delicate wispy euchromatin spiral strands tucked cleanly inside the nuclear bowl (zero square frame!)
-    for ci in range(5):
-        a0 = ci * 1.26 + seed * 0.7
-        cpts = []
-        for k in range(9):
-            t = k / 8.0
-            a = a0 + t * 2.15
-            rad_c = (0.125 + 0.028 * math.sin(t * math.pi * 2.0 + ci)) * s
-            cpts.append(nuc_c + Vector((math.cos(a) * rad_c, math.sin(a) * rad_c * 0.88, (-0.055 - 0.052 * math.sin(t * math.pi)) * s)))
-        bm_add_tube(bm_nuc, cpts, lambda t: (0.0028 + 0.0064 * (math.sin(math.pi * t) ** 0.85)) * s, rings=6, hex_tint="#a693d6")
+    bm_nl = bmesh.new()
+    bm_add_ultrastructural_nucleus(bm_nuc, bm_nl, nuc_c, nuc_r, scale=s, seed=seed, detail="standard")
     create_mesh_object(
         "Nucleus", bm_nuc,
-        make_material("MatNucleus", "#846eb5", kind="organelle", rough_min=0.30, rough_max=0.48, normal_strength=0.34),
-        "Nucleus", "#846eb5", amp=0.06, freq=9.0, seed=1.1 + seed,
-        extras={"pin_anchor": [nuc_c.x - 0.14 * s, nuc_c.y + 0.14 * s, nuc_c.z + 0.13 * s]},
+        make_material("MatNucleus", "#8870c2", kind="organelle", rough_min=0.30, rough_max=0.46, normal_strength=0.32),
+        "Nucleus", "#8870c2", amp=0.055, freq=9.0, seed=1.1 + seed,
+        extras={"pin_anchor": [nuc_c.x - 0.13 * s, nuc_c.y + 0.13 * s, nuc_c.z + 0.12 * s]},
     )
-
-    # 2. Nucleolus
-    nl_c = nuc_c + Vector((0.02 * s, 0.01 * s, 0.02 * s))
-    bm_nl = bmesh.new()
-    bm_add_ellipsoid(bm_nl, nl_c, (0.084 * s, 0.078 * s, 0.078 * s), u_segs=18, v_segs=12, noise_amp=0.07, seed=seed, hex_tint="#d97aa6")
+    nl_c = nuc_c + Vector((0.015 * s, 0.010 * s, -0.025 * s))
     create_mesh_object(
         "Nucleolus", bm_nl,
-        make_material("MatNucleolus", "#d97aa6", kind="organelle", rough_min=0.34, rough_max=0.52, normal_strength=0.30),
-        "Nucleolus", "#d97aa6", amp=0.05, freq=14.0, seed=2.2 + seed,
-        extras={"pin_anchor": [nl_c.x, nl_c.y, nl_c.z + 0.075 * s]},
+        make_material("MatNucleolus", "#cc6a98", kind="organelle", rough_min=0.34, rough_max=0.50, normal_strength=0.30),
+        "Nucleolus", "#cc6a98", amp=0.05, freq=14.0, seed=2.2 + seed,
+        extras={"pin_anchor": [nl_c.x, nl_c.y, nl_c.z + 0.070 * s]},
     )
 
-    # 3. Layered Ribosome-Studded Rough ER (Nissl Bodies) — cleanly spaced angular sectors (zero mitochondrion overlap!)
+    # 3. Open-Lumen Fenestrated Rough ER (Nissl Bodies) with Perinuclear Bridges & Terasaki Ramps!
     if with_nissl:
         bm_er = bmesh.new()
         stacks = [
-            (2.22, 3.16, [0.31, 0.365, 0.42], -0.04),
-            (0.42, 1.22, [0.32, 0.375], -0.03),
-            (-2.46, -1.84, [0.33, 0.385], -0.02),
+            (2.22, 3.16, [0.295, 0.355, 0.415], -0.035),
+            (0.68, 1.28, [0.305, 0.365], -0.030),
+            (-2.44, -1.86, [0.310, 0.370], -0.025),
         ]
-        for a0, a1, rads, z_off in stacks:
+        for st_idx, (a0, a1, rads, z_off) in enumerate(stacks):
+            prev_mid = None
             for li, rad_m in enumerate(rads):
                 pts = [
                     sc + Vector((
-                        math.cos(a0 + (a1 - a0) * k / 9.0) * (rad_m + 0.012 * math.sin(k * 1.4 + li)) * s,
-                        math.sin(a0 + (a1 - a0) * k / 9.0) * (rad_m + 0.012 * math.cos(k * 1.2 + li)) * s,
-                        (z_off + 0.016 * math.sin(k * 1.1 + li)) * s,
+                        math.cos(a0 + (a1 - a0) * k / 15.0) * (rad_m + 0.008 * math.sin(k * 0.9 + li)) * s,
+                        math.sin(a0 + (a1 - a0) * k / 15.0) * (rad_m + 0.008 * math.cos(k * 0.8 + li)) * s,
+                        (z_off + 0.008 * math.sin(k * 0.5 + li)) * s,
                     ))
-                    for k in range(10)
+                    for k in range(16)
                 ]
-                bm_add_organic_cisterna(
-                    bm_er, pts, lambda _t: Vector((0, 0, 1)),
-                    half_height=0.032 * s, thickness=0.014 * s,
-                    hex_tint="#49a89c" if li % 2 == 0 else "#5dc2b5", profile_pts=8,
+                bm_add_er_cisterna_open(
+                    bm_er, pts, z_back=-0.034 * s, z_front=0.028 * s,
+                    lumen_half=0.0095 * s, wall_th=0.0040 * s,
+                    hex_outer="#3f9ea8" if li % 2 == 0 else "#4fb5bf",
+                    hex_lumen="#9be9f2", hex_rim="#6ad0d9",
+                    add_ribosomes=True, ribo_scale=s, ribo_density=1,
                 )
-                # Studded membrane-bound ribosome granules
-                for rk in range(1, 9, 2):
-                    rp = pts[rk] + Vector((0.0, 0.0, 0.032 * s * (0.95 if rk % 4 == 1 else 0.72)))
-                    bm_add_sphere(bm_er, rp, 0.0092 * s, segs=6, rings=4, hex_tint="#a2f0e4")
+                mid_p = pts[len(pts) // 2]
+                # Physically bridge innermost Rough ER cisterna to the Outer Nuclear Envelope!
+                if li == 0:
+                    ang_m = 0.5 * (a0 + a1)
+                    nuc_wall = nuc_c + Vector((math.cos(ang_m) * nuc_r[0] * 0.96, math.sin(ang_m) * nuc_r[1] * 0.96, -0.02 * s))
+                    bm_add_tube(bm_er, [nuc_wall, nuc_wall.lerp(mid_p, 0.5), mid_p], 0.011 * s, rings=7, hex_tint="#4cb0ba")
+                # Inter-cisternal Terasaki bridge between concentric layers
+                if prev_mid is not None:
+                    bm_add_tube(bm_er, [prev_mid, prev_mid.lerp(mid_p, 0.5) + Vector((0, 0, -0.01 * s)), mid_p],
+                                0.009 * s, rings=6, hex_tint="#4fb5bf")
+                prev_mid = pts[len(pts) // 3 if li % 2 == 0 else (2 * len(pts)) // 3]
         create_mesh_object(
             "Nissl_bodies", bm_er,
-            make_material("MatNissl", "#4faea2", kind="organelle", rough_min=0.30, rough_max=0.48, normal_strength=0.34),
-            "Nissl bodies (rough ER)", "#4faea2", amp=0.06, freq=11.0, seed=3.1 + seed,
-            extras={"pin_anchor": [sc.x - 0.34 * s, sc.y + 0.14 * s, sc.z + 0.05 * s]},
+            make_material("MatNissl", "#4faea2", kind="organelle", rough_min=0.28, rough_max=0.46, normal_strength=0.32),
+            "Nissl bodies (rough ER)", "#4faea2", amp=0.055, freq=11.0, seed=3.1 + seed,
+            extras={"pin_anchor": [sc.x - 0.34 * s, sc.y + 0.14 * s, sc.z + 0.04 * s]},
         )
 
-    # 4. Cutaway Cristae Mitochondria — nested strictly in the open cytoplasm pockets between ER & Golgi!
+    # 4. Continuous-IMM Cryo-ET Cutaway Mitochondria (strictly nested in open cytoplasm pockets!)
     if with_mito:
         bm_mi = bmesh.new()
         mito_specs = [
-            ((-0.05 * s, 0.34 * s, 0.01 * s), (0.08, -0.10, -0.14), 0.88 * s),
-            ((0.09 * s, -0.33 * s, 0.01 * s), (-0.08, 0.10, 0.24), 0.86 * s),
-            ((-0.34 * s, -0.12 * s, 0.00 * s), (0.06, 0.10, 1.32), 0.80 * s),
+            ((-0.05 * s, 0.33 * s, 0.00 * s), (0.06, -0.08, -0.14), 0.90 * s),
+            ((0.08 * s, -0.32 * s, 0.00 * s), (-0.06, 0.08, 0.24), 0.88 * s),
+            ((-0.34 * s, -0.11 * s, -0.01 * s), (0.05, 0.08, 1.32), 0.82 * s),
         ]
         for off, rot, msc in mito_specs:
-            bm_add_cutaway_mitochondrion(bm_mi, sc + Vector(off), scale=msc, rot_euler=rot)
+            bm_add_cutaway_mitochondrion(bm_mi, sc + Vector(off), scale=msc, rot_euler=rot, detail="standard")
         create_mesh_object(
             "Mitochondria", bm_mi,
-            make_material("MatMito", "#de7458", kind="organelle", rough_min=0.28, rough_max=0.46, normal_strength=0.34),
-            "Mitochondria", "#de7458", amp=0.05, freq=12.0, seed=4.2 + seed,
-            extras={"pin_anchor": [sc.x + 0.09 * s, sc.y - 0.33 * s, sc.z + 0.06 * s]},
+            make_material("MatMito", "#d46246", kind="organelle", rough_min=0.26, rough_max=0.44, normal_strength=0.32),
+            "Mitochondria", "#d46246", amp=0.045, freq=12.0, seed=4.2 + seed,
+            extras={"pin_anchor": [sc.x + 0.08 * s, sc.y - 0.32 * s, sc.z + 0.05 * s]},
         )
 
-    # 5. Golgi Apparatus (organic wavy cisternae + asymmetric secretory buds)
+    # 5. Cupped Fenestrated cis -> medial -> trans Golgi Dictyosome with swollen rims & budding necks!
     if with_golgi:
         bm_go = bmesh.new()
-        for gi in range(3):
-            rad_g = (0.31 + gi * 0.044) * s
-            a0, a1 = -0.80 + gi * 0.05, 0.08 - gi * 0.04
-            gpts = [
-                sc + Vector((
-                    math.cos(a0 + (a1 - a0) * k / 7.0) * (rad_g + 0.010 * math.sin(k * 1.8 + gi)) * s / s,
-                    math.sin(a0 + (a1 - a0) * k / 7.0) * (rad_g + 0.010 * math.cos(k * 1.5 + gi)) * s / s,
-                    (0.03 - 0.014 * gi + 0.008 * math.sin(k)) * s,
-                ))
-                for k in range(8)
-            ]
-            bm_add_organic_cisterna(
-                bm_go, gpts, lambda _t: Vector((0, 0, 1)),
-                half_height=0.025 * s, thickness=0.013 * s,
-                hex_tint="#e8b85c" if gi % 2 == 0 else "#f2cb79", profile_pts=8,
-            )
-        # Asymmetric budding Golgi vesicles
-        for vx, vy, vz, vr in [(0.42, -0.02, 0.04, 0.017), (0.39, -0.16, 0.03, 0.014), (0.36, 0.09, 0.04, 0.015)]:
-            bm_add_sphere(bm_go, sc + Vector((vx * s, vy * s, vz * s)), vr * s, segs=8, rings=6, hex_tint="#fae09b")
+        bm_add_golgi_dictyosome(bm_go, sc + Vector((0.30 * s, -0.06 * s, -0.01 * s)), scale=0.82 * s,
+                                n_layers=4, bud_phase=0.65, detail="standard", rot_z=-0.22)
         create_mesh_object(
             "Golgi_apparatus", bm_go,
-            make_material("MatGolgi", "#eab95e", kind="organelle", rough_min=0.28, rough_max=0.44, normal_strength=0.28),
-            "Golgi apparatus", "#eab95e", amp=0.05, freq=12.0, seed=5.3 + seed,
-            extras={"pin_anchor": [sc.x + 0.35 * s, sc.y - 0.04 * s, sc.z + 0.06 * s]},
+            make_material("MatGolgi", "#eab95e", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.28),
+            "Golgi apparatus", "#eab95e", amp=0.045, freq=12.0, seed=5.3 + seed,
+            extras={"pin_anchor": [sc.x + 0.34 * s, sc.y - 0.06 * s, sc.z + 0.05 * s]},
         )
 
-    # 6. Translucent Refractive Cytoplasm_gel meniscus inside cutaway bowl (eliminates hollow terracotta look!)
+    # 6. Lysosomes, Crystalline-Core Peroxisomes, & Perinuclear Centrosome (nested strictly in open somatic bays!)
+    bm_ly = bmesh.new()
+    bm_add_lysosome(bm_ly, sc + Vector((0.26 * s, -0.32 * s, 0.00 * s)), radius=0.044 * s, detail="standard", is_mvb=False)
+    create_mesh_object(
+        "Lysosomes", bm_ly,
+        make_material("MatLyso", "#c75274", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.30),
+        "Lysosomes & multivesicular body", "#c75274", amp=0.045, freq=12.0, seed=5.7 + seed,
+        extras={"pin_anchor": [sc.x + 0.26 * s, sc.y - 0.32 * s, sc.z + 0.035 * s]},
+    )
+
+    bm_px = bmesh.new()
+    bm_add_peroxisome(bm_px, sc + Vector((-0.26 * s, 0.31 * s, 0.00 * s)), radius=0.038 * s, detail="standard")
+    create_mesh_object(
+        "Peroxisomes", bm_px,
+        make_material("MatPerox", "#52a674", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.28),
+        "Peroxisome (crystalline catalase core)", "#52a674", amp=0.04, freq=12.0, seed=5.9 + seed,
+        extras={"pin_anchor": [sc.x - 0.26 * s, sc.y + 0.31 * s, sc.z + 0.032 * s]},
+    )
+
+    bm_cen = bmesh.new()
+    bm_add_centrosome_pair(bm_cen, sc + Vector((0.23 * s, 0.14 * s, 0.01 * s)), scale=0.50 * s, detail="standard")
+    create_mesh_object(
+        "Centrosome", bm_cen,
+        make_material("MatCentro", "#7ce6d8", kind="protein", rough_min=0.24, rough_max=0.40, normal_strength=0.26),
+        "Centrosome (paired 9×3 centrioles)", "#7ce6d8", amp=0.04, freq=14.0, seed=6.1 + seed,
+        extras={"pin_anchor": [sc.x + 0.23 * s, sc.y + 0.14 * s, sc.z + 0.04 * s]},
+    )
+
+    # 7. Translucent Refractive Cytoplasm_gel meniscus inside cutaway bowl (eliminates hollow terracotta look!)
     if with_cytosol:
         sr = soma_radii if soma_radii is not None else (soma_r * 0.90, soma_r * 0.90, soma_r * 0.84)
         bm_gel = bmesh.new()

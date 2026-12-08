@@ -7,8 +7,36 @@ export { CONDUCTION_RACE_SPECS, NEURON_TYPES, getNeuronType, sampleNeuronTypeEle
 
 export const STUDIO_SCALES = [
   { id: 'cell', label: '1 · Whole Neuron', asset: 'assets/ap2-neuro/neuron-studio-cell.glb', camera: [-0.35, 0.55, 7.65], target: [-0.45, 0.0, 0.0] },
-  { id: 'membrane', label: '2 · Ion Channels', asset: 'assets/ap2-neuro/neuron-studio-membrane.glb', camera: [0.06, 0.42, 3.35], target: [0.0, -0.04, 0.0] },
-  { id: 'synapse', label: '3 · Chemical Synapse', asset: 'assets/ap2-neuro/neuron-studio-synapse.glb', camera: [0.12, 0.22, 3.15], target: [0.06, 0.06, 0.0] }
+  { id: 'soma', label: '2 · Soma & Organelles', asset: 'assets/ap2-neuro/neuron-studio-soma.glb', camera: [0.22, 0.14, 3.65], target: [0.16, 0.0, -0.04] },
+  { id: 'membrane', label: '3 · Ion Channels', asset: 'assets/ap2-neuro/neuron-studio-membrane.glb', camera: [0.06, 0.42, 3.35], target: [0.0, -0.04, 0.0] },
+  { id: 'synapse', label: '4 · Chemical Synapse', asset: 'assets/ap2-neuro/neuron-studio-synapse.glb', camera: [0.12, 0.22, 3.15], target: [0.06, 0.06, 0.0] }
+];
+
+export const SOMA_PATHWAYS = [
+  {
+    id: 'all',
+    label: 'All Organelles',
+    caption: 'Complete neuronal soma ultrastructure: protein synthesis, mitochondrial ATP bioenergetics, cytoskeletal transport, and autophagy.',
+    parts: null
+  },
+  {
+    id: 'secretory',
+    label: '🧬 Secretory Pathway',
+    caption: 'mRNA exits octagonal nuclear pores → Nissl rough ER 80S ribosomes → COPII shuttles → cis/medial/trans Golgi budding → kinesin axonal transport.',
+    parts: ['Nucleus', 'Nucleolus', 'Nissl_bodies', 'Golgi_apparatus', 'Free_polyribosomes', 'Cytoskeleton_microtubules']
+  },
+  {
+    id: 'bioenergetics',
+    label: '⚡ Bioenergetics & Ca²⁺',
+    caption: 'Continuous-IMM mitochondrial cristae (F₀F₁ ATP synthases & mtDNA) generate ATP while Smooth ER MAM contact sites buffer intracellular Ca²⁺.',
+    parts: ['Mitochondria', 'Smooth_ER', 'Cell_body_Soma']
+  },
+  {
+    id: 'autophagy',
+    label: '♻ Cytoskeleton & Autophagy',
+    caption: 'Orthogonal 9×3 centrosome centrioles nucleate microtubules & neurofilaments; retrograde dynein hauls worn MVBs into acidic lysosomes while peroxisomes neutralize ROS.',
+    parts: ['Centrosome', 'Cytoskeleton_microtubules', 'Lysosomes', 'Peroxisomes']
+  }
 ];
 
 export const STUDIO_CONDITIONS = [
@@ -177,13 +205,18 @@ export const STUDIO_STAGES = [
 
 export const STUDIO_PARTS = {
   // Scene 1: neuron-studio-cell.glb
-  Cell_body_Soma: { title: 'Cell body (Soma)', role: 'organelle', section: '12.2', detail: 'Metabolic hub housing the nucleus and organelles. Integrates incoming dendritic graded potentials across its continuous plasma membrane.' },
-  Nucleus: { title: 'Nucleus', role: 'organelle', section: '12.2', detail: 'Double-enveloped organelle containing chromatin and studded with nuclear pore complexes directing synthesis of ion channels and enzymes.' },
-  Nucleolus: { title: 'Nucleolus', role: 'organelle', section: '12.2', detail: 'Assembles ribosomal RNA subunits that power intense protein synthesis in the neuronal soma.' },
-  Nissl_bodies: { title: 'Nissl bodies (Rough ER)', role: 'organelle', section: '12.2', detail: 'Stacked rough endoplasmic reticulum cisternae and polyribosomes producing membrane channels; absent from the axon hillock.' },
-  Golgi_apparatus: { title: 'Golgi apparatus', role: 'organelle', section: '12.2', detail: 'Modifies and packages neurotransmitter enzymes and vesicle membrane proteins into transport vesicles for fast axonal transport.' },
-  Mitochondria: { title: 'Mitochondria', role: 'organelle', section: '12.2', detail: 'Inner folded lamellar cristae generate ATP required by Na⁺/K⁺ ATPase pumps, kinesin/dynein motors, and synaptic vesicle recycling.' },
-  Cytoskeleton_microtubules: { title: 'Microtubule cytoskeleton', role: 'organelle', section: '12.2', detail: 'Polarized tracks along which kinesin (anterograde) and dynein (retrograde) motors haul organelles and vesicles down the axon.' },
+  Cell_body_Soma: { title: 'Cell body (Soma)', role: 'organelle', section: '12.2', detail: 'Metabolic hub housing the nucleus and organelles, lined by cortical F-actin and tapering into the Nissl-free axon hillock.' },
+  Nucleus: { title: 'Nucleus', role: 'organelle', section: '12.2', detail: 'Double nuclear envelope (ONM, perinuclear space, INM) lined by nuclear lamina, studded with octagonal 8-fold nuclear pore complexes, peripheral heterochromatin, and euchromatin.' },
+  Nucleolus: { title: 'Nucleolus', role: 'organelle', section: '12.2', detail: 'Tripartite ribosome factory—Fibrillar Centers (FC), Dense Fibrillar Component (DFC), and Granular Component (GC)—assembling rRNA for intense neuronal protein synthesis.' },
+  Nissl_bodies: { title: 'Nissl bodies (Rough ER)', role: 'organelle', section: '12.2', detail: 'Fenestrated open-lumen rough ER sheets continuous with the outer nuclear envelope and studded with 80S polyribosomes; strictly absent from the axon hillock.' },
+  Smooth_ER: { title: 'Smooth ER (SER)', role: 'organelle', section: '12.2', detail: 'Anastomosing tubular Ca²⁺-sequestering reticulum continuous with rough ER, forming mitochondria-associated membranes (MAMs) and extending into the axon hillock.' },
+  Golgi_apparatus: { title: 'Golgi apparatus', role: 'organelle', section: '12.2', detail: 'Cupped cis → medial → trans fenestrated dictyosome receiving COPII vesicles from ER and budding coated secretory vesicles onto microtubules for fast axonal transport.' },
+  Mitochondria: { title: 'Mitochondria', role: 'organelle', section: '12.2', detail: 'Smooth outer membrane enclosing a continuous serpentine-folded inner membrane (cristae), F₀F₁ ATP synthases, circular mtDNA, and matrix granules generating ATP for Na⁺/K⁺ pumps.' },
+  Lysosomes: { title: 'Lysosomes & MVB', role: 'organelle', section: '12.2', detail: 'Acidic V-ATPase-studded degradative organelles and multivesicular bodies (MVBs) digesting worn retrograde axonal proteins and damaged mitochondria (mitophagy).' },
+  Peroxisomes: { title: 'Peroxisomes', role: 'organelle', section: '12.2', detail: 'Oxidative microbodies containing a geometric crystalline catalase/urate-oxidase core that detoxifies reactive oxygen species (H₂O₂) and synthesizes myelin plasmalogens.' },
+  Centrosome: { title: 'Centrosome (MTOC)', role: 'organelle', section: '12.2', detail: 'Paired orthogonal 9×3 microtubule-triplet centrioles (mother & daughter) organizing the perinuclear microtubule cytoskeleton and Golgi positioning.' },
+  Free_polyribosomes: { title: 'Free polyribosomes', role: 'organelle', section: '12.2', detail: 'Spiral rosettes of cytosolic 80S ribosomes translating mRNA into soluble cytoplasmic proteins such as tubulin, neurofilament subunits, and glycolytic enzymes.' },
+  Cytoskeleton_microtubules: { title: 'Microtubules & neurofilaments', role: 'organelle', section: '12.2', detail: 'Polarized microtubule tracks guiding kinesin (anterograde) and dynein (retrograde) motors alongside cross-linked neurofilaments that maintain axonal caliber.' },
   Axoplasm_core: { title: 'Axoplasm (Cytosolic gel)', role: 'organelle', section: '12.4', detail: 'Conductive intracellular fluid matrix filling the axon through which local depolarizing ionic currents sweep rapidly between nodes.' },
   Dendrites: { title: 'Dendrites & spines', role: 'structure', section: '12.2', detail: 'Branched receptive processes studded with mushroom, thin, and stubby spines that receive inputs and conduct decremental graded potentials.' },
   Upstream_presynaptic_inputs: { title: 'Upstream presynaptic terminals', role: 'synapse', section: '12.5', detail: 'Excitatory axospinous (glutamate) and perisomatic inhibitory (GABA) axon boutons from neighboring neurons.' },

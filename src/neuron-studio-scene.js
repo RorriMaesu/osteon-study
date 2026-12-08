@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { organAssetUrl } from './organ-asset-url.js';
 import {
-  STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  SOMA_PATHWAYS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
   getNeuronType, sampleElectrophysiology, sampleNeuronTypeElectrophysiology
 } from './neuron-studio-data.js';
 
@@ -67,12 +67,19 @@ const PROTEIN_NAMES = new Set([
 ]);
 
 const EXPLODE_OFFSETS = {
-  // Cell scale
-  Nucleus: [0, 0.14, 0.26],
-  Nucleolus: [0, 0.14, 0.42],
-  Nissl_bodies: [-0.20, 0.0, 0.16],
-  Golgi_apparatus: [0.16, 0.0, 0.24],
-  Mitochondria: [0.0, 0.18, 0.18],
+  // Cell & Soma Organelle scale
+  Nucleus: [0, 0.10, 0.34],
+  Nucleolus: [0, 0.12, 0.56],
+  Nissl_bodies: [-0.30, 0.0, 0.22],
+  Smooth_ER: [0.22, 0.08, 0.12],
+  Golgi_apparatus: [0.28, 0.0, 0.28],
+  Mitochondria: [0.0, 0.22, 0.20],
+  Lysosomes: [0.24, -0.24, 0.22],
+  Peroxisomes: [-0.18, 0.26, 0.22],
+  Centrosome: [0.16, 0.22, 0.34],
+  Free_polyribosomes: [0.0, -0.18, 0.30],
+  Cytoskeleton_microtubules: [0.0, 0.0, -0.24],
+  Cytoplasm_gel: [0.0, 0.0, -0.16],
   Myelin_sheath: [0.0, 0.14, -0.14],
   Schwann_cells: [0.0, 0.34, -0.16],
   Satellite_glial_cells: [0.0, 0.24, -0.22],
@@ -249,7 +256,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   scene.add(camera);
 
   function fitShadowFrustum(scaleId) {
-    const ext = scaleId === 'cell' ? 5.2 : 2.2;
+    const ext = scaleId === 'cell' ? 5.2 : scaleId === 'soma' ? 2.6 : 2.2;
     keyLight.shadow.camera.left = -ext;
     keyLight.shadow.camera.right = ext;
     keyLight.shadow.camera.top = ext * 0.72;
@@ -281,6 +288,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   const basePositions = new Map(); // scaleId -> Map(meshName -> Vector3)
   const scaleExtras = new Map();
   const fluidBilayers = new Map(); // scaleId -> { group, heads, tails, entries, mode }
+  const ribosomeClouds = new Map(); // scaleId -> { group, parentName }
 
   const waveUniforms = {
     uWaveU: { value: -1.0 },
@@ -373,6 +381,17 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     post: makeInstancedPool(scene, 48, 0.021, 0xffd069, 0xffa02e, 0, 1.25)
   };
 
+  // Dedicated live metabolic transport pools for Scale 2 (Soma & Organelles)
+  pools.soma = {
+    root: new THREE.Group(),
+    mrna: makeInstancedPool(scene, 18, 0.016, 0xdfd0ff, 0xa87eff, 0.036, 1.25),
+    copii: makeInstancedPool(scene, 14, 0.018, 0x7ef2e4, 0x2ad6c3, 0, 1.10),
+    secretory: makeInstancedPool(scene, 18, 0.024, 0xffe48f, 0xffb838, 0, 1.15),
+    atp: makeInstancedPool(scene, 36, 0.016, 0xfff08a, 0xffc838, 0, 1.40),
+    caMam: makeInstancedPool(scene, 14, 0.015, 0x6cd8ff, 0x2aa8ff, 0, 1.25),
+    dynein: makeInstancedPool(scene, 14, 0.022, 0xd9a8ff, 0x9c62f5, 0, 1.05)
+  };
+
   for (const p of Object.values(pools)) {
     for (const key of Object.keys(p)) {
       if (p[key]?.mesh) {
@@ -384,6 +403,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   }
 
   let activeScale = 'cell';
+  let activeSomaPathway = 'all';
   let activeNeuronType = 'multipolar';
   let neuronSubMode = 0;
   let blindTypeMode = false;
@@ -449,10 +469,17 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   const activeKey = () => (activeScale === 'cell' && activeNeuronType !== 'multipolar') ? `type:${activeNeuronType}` : activeScale;
 
   const SUBSURFACE_TISSUES = new Map([
-    ['Mitochondria', [0xf7a472, 0.20]],
-    ['Presynaptic_mitochondrion', [0xf7a472, 0.20]],
-    ['Nissl_bodies', [0x8ee5d8, 0.18]],
-    ['Golgi_apparatus', [0xf5d487, 0.18]],
+    ['Mitochondria', [0xf7a472, 0.22]],
+    ['Presynaptic_mitochondrion', [0xf7a472, 0.22]],
+    ['Nissl_bodies', [0x8ee5d8, 0.20]],
+    ['Smooth_ER', [0x80e6dc, 0.20]],
+    ['Golgi_apparatus', [0xf5d487, 0.20]],
+    ['Lysosomes', [0xf28ea8, 0.22]],
+    ['Peroxisomes', [0x80e8b2, 0.22]],
+    ['Nucleus', [0xb59ef0, 0.16]],
+    ['Nucleolus', [0xf094bd, 0.20]],
+    ['Centrosome', [0x9cf7ec, 0.20]],
+    ['Free_polyribosomes', [0xa8fff0, 0.20]],
     ['Myelin_sheath', [0xa8e4f5, 0.18]],
     ['Schwann_cells', [0x8edbd0, 0.16]],
     ['Satellite_glial_cells', [0x8edbd0, 0.18]],
@@ -565,7 +592,9 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     const isMyelin = isCellLike && obj.name === 'Myelin_sheath';
     const isAstro = obj.name === 'Astrocytic_process' && scaleId === 'synapse';
     const isProtein = PROTEIN_NAMES.has(obj.name);
-    const isOrganelle = obj.name === 'Nissl_bodies' || obj.name === 'Golgi_apparatus' || obj.name === 'Mitochondria' || obj.name === 'Presynaptic_mitochondrion';
+    const isOrganelle = obj.name === 'Nissl_bodies' || obj.name === 'Smooth_ER' || obj.name === 'Golgi_apparatus'
+      || obj.name === 'Mitochondria' || obj.name === 'Presynaptic_mitochondrion'
+      || obj.name === 'Lysosomes' || obj.name === 'Peroxisomes' || obj.name === 'Nucleus' || obj.name === 'Nucleolus';
     const transparent = isAxoplasm || isAstro || isGhostTarget || isParallelFibers ? true : Boolean(srcMat.transparent);
     const opacity = obj.name === 'Cytoplasm_gel' ? 0.22 : isAxoplasm ? 0.34 : isGhostTarget ? 0.34 : isParallelFibers ? 0.78 : isAstro ? 0.88 : (srcMat.opacity ?? 1.0);
     const pbr = new THREE.MeshPhysicalMaterial({
@@ -706,6 +735,41 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     tails.instanceMatrix.needsUpdate = true;
   }
 
+  // GPU-instanced bi-lobed 80S Ribosome cloud (60S large subunit + 40S small cap) anchored onto Rough ER membranes!
+  function buildRibosomeCloud(entries) {
+    if (!entries || entries.length < 6) return null;
+    const count = Math.floor(entries.length / 6);
+    const group = new THREE.Group();
+    const geom60 = new THREE.SphereGeometry(0.0115, 7, 5);
+    const geom40 = new THREE.SphereGeometry(0.0082, 6, 4);
+    const mat60 = new THREE.MeshPhysicalMaterial({
+      color: 0x9ef5ea, roughness: 0.30, metalness: 0.0, sheen: 0.25, sheenColor: new THREE.Color(0xe6fffb),
+      clippingPlanes: [slicePlane], clipShadows: true
+    });
+    const mat40 = new THREE.MeshPhysicalMaterial({
+      color: 0xd9fff8, roughness: 0.26, metalness: 0.0,
+      clippingPlanes: [slicePlane], clipShadows: true
+    });
+    const inst60 = new THREE.InstancedMesh(geom60, mat60, count);
+    const inst40 = new THREE.InstancedMesh(geom40, mat40, count);
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const nrm = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      const o = i * 6;
+      pos.set(entries[o], entries[o + 1], entries[o + 2]);
+      nrm.set(entries[o + 3], entries[o + 4], entries[o + 5]).normalize();
+      m.makeTranslation(pos.x, pos.y, pos.z);
+      inst60.setMatrixAt(i, m);
+      m.makeTranslation(pos.x + nrm.x * 0.009, pos.y + nrm.y * 0.009, pos.z + nrm.z * 0.007 + 0.004);
+      inst40.setMatrixAt(i, m);
+    }
+    inst60.instanceMatrix.needsUpdate = true;
+    inst40.instanceMatrix.needsUpdate = true;
+    group.add(inst60, inst40);
+    return { group, parentName: 'Nissl_bodies', inst60, inst40, geom60, geom40, mat60, mat40 };
+  }
+
   function prepareLoadedScene(scaleId, gltfScene) {
     gltfScene.updateMatrixWorld(true);
     const byName = new Map();
@@ -759,6 +823,19 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       }
       if (obj.userData.fusion_site) extras.fusionSite = new THREE.Vector3(...obj.userData.fusion_site);
 
+      if (obj.userData.mrna_paths) extras.mrnaPaths = obj.userData.mrna_paths.map(chunkVec3);
+      if (obj.userData.copii_paths) extras.copiiPaths = obj.userData.copii_paths.map(chunkVec3);
+      if (obj.userData.secretory_paths) extras.secretoryPaths = obj.userData.secretory_paths.map(chunkVec3);
+      if (obj.userData.autophagy_paths) extras.autophagyPaths = obj.userData.autophagy_paths.map(chunkVec3);
+      if (obj.userData.atp_sites) extras.atpSites = chunkVec3(obj.userData.atp_sites);
+      if (obj.userData.mam_sites) extras.mamSites = chunkVec3(obj.userData.mam_sites);
+      if (obj.userData.ribosome_instances?.length) {
+        const rc = buildRibosomeCloud(obj.userData.ribosome_instances);
+        if (rc) {
+          gltfScene.add(rc.group);
+          ribosomeClouds.set(scaleId, rc);
+        }
+      }
       if (obj.userData.lipid_instances?.length) {
         const fb = buildFluidBilayer(scaleId, obj.userData.lipid_instances, 'membrane');
         if (fb) fluidList.push(fb);
@@ -900,10 +977,15 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     const meshes = meshMaps.get(key);
     if (!meshes) return;
     const isSpecialized = key.startsWith('type:');
+    const isSomaScale = key === 'soma';
+    const somaPath = isSomaScale ? (SOMA_PATHWAYS.find(p => p.id === activeSomaPathway) || SOMA_PATHWAYS[0]) : null;
     const stage = isSpecialized
       ? sampleNeuronTypeElectrophysiology(activeNeuronType, activeTime, neuronSubMode, { drug: activeDrug, condition: activeCondition, myelinPeel }).stage
       : STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition, { drug: activeDrug, myelinPeel }).stageIdx];
-    const focusSet = new Set(stage?.focusParts || []);
+    const focusSet = isSomaScale
+      ? new Set(somaPath?.parts || [])
+      : new Set(stage?.focusParts || []);
+    const somaDimOthers = isSomaScale && Boolean(somaPath?.parts) && !selectedPart && !quizTarget;
     const isOuterShell = name => name === 'Cell_body_Soma' || name === 'Presynaptic_terminal' || name === 'Postsynaptic_membrane' || name === 'Schwann_cells' || name === 'Satellite_glial_cells';
 
     for (const [name, mesh] of meshes) {
@@ -930,20 +1012,23 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
           mat.emissive.set('#7be0c8');
           mat.emissiveIntensity = 0.30;
         } else if (inStageFocus && !selectedPart) {
-          mat.emissive.set('#2c6658');
-          mat.emissiveIntensity = 0.20;
+          mat.emissive.set(isSomaScale ? '#368a76' : '#2c6658');
+          mat.emissiveIntensity = isSomaScale ? 0.24 : 0.20;
         } else {
           mat.emissive.copy(mat.userData.baseEmissive);
           mat.emissiveIntensity = mat.userData.baseEmissiveIntensity;
         }
 
-        // Transparency rules: quiz neutral dim, selection ghosting, cutaway X-ray slider
+        // Transparency rules: quiz neutral dim, selection ghosting, Soma pathway filter, cutaway X-ray slider
         if (selectedPart && !isSelected && !isIsolated) {
           mat.transparent = true;
           mat.opacity = 0.30;
         } else if (quizTarget && !isQuizHit) {
           mat.transparent = true;
           mat.opacity = Math.min(mat.userData.baseOpacity, 0.55);
+        } else if (somaDimOthers && !inStageFocus && name !== 'Cytoplasm_gel') {
+          mat.transparent = true;
+          mat.opacity = name === 'Cell_body_Soma' ? 0.22 : 0.26;
         } else if (cutawayOpacity < 0.99 && isOuterShell(name)) {
           mat.transparent = true;
           mat.opacity = Math.min(mat.userData.baseOpacity, cutawayOpacity);
@@ -953,6 +1038,11 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         }
         mat.depthWrite = !mat.transparent || mat.opacity >= 0.85;
       }
+    }
+    const rc = ribosomeClouds.get(key);
+    if (rc) {
+      const nisslMesh = meshes.get('Nissl_bodies');
+      rc.group.visible = nisslMesh ? nisslMesh.visible : true;
     }
   }
 
@@ -1042,9 +1132,16 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         }
       }
     }
+    const rc = ribosomeClouds.get(scaleId);
+    if (rc) {
+      const off = EXPLODE_OFFSETS[rc.parentName];
+      if (off && explodeAmount > 0.001) {
+        rc.group.position.set(off[0] * explodeAmount, off[1] * explodeAmount, off[2] * explodeAmount);
+      } else {
+        rc.group.position.set(0, 0, 0);
+      }
+    }
   }
-
-  // Real-time 60-144fps animation update driven by normalized timeline t OR live Hodgkin-Huxley sandbox
   function updateSimulation(t, cond, clockSec) {
     activeTime = t;
     activeCondition = cond;
@@ -1505,6 +1602,109 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       cellPool.retro.mesh.instanceMatrix.needsUpdate = true;
     }
 
+    // 1b. HERO SOMA & ORGANELLES ULTRASTRUCTURE METABOLIC ANIMATION
+    if (activeScale === 'soma') {
+      const sPool = pools.soma;
+      const showSec = activeSomaPathway === 'all' || activeSomaPathway === 'secretory';
+      const showBio = activeSomaPathway === 'all' || activeSomaPathway === 'bioenergetics';
+      const showAuto = activeSomaPathway === 'all' || activeSomaPathway === 'autophagy';
+      sPool.mrna.mesh.visible = showSec;
+      sPool.copii.mesh.visible = showSec;
+      sPool.secretory.mesh.visible = showSec;
+      sPool.atp.mesh.visible = showBio;
+      sPool.caMam.mesh.visible = showBio;
+      sPool.dynein.mesh.visible = showAuto;
+
+      // Animate trans-Golgi coated secretory vesicle budding morph ('Bud') continuously!
+      const golgiMesh = meshes.get('Golgi_apparatus');
+      if (golgiMesh?.morphTargetInfluences?.length) {
+        golgiMesh.morphTargetInfluences[0] = 0.5 - 0.5 * Math.cos(ambientClock * 2.1);
+      }
+      // Subtle oxidative phosphorylation breathing glow on Cryo-ET Mitochondria
+      const mitoMesh = meshes.get('Mitochondria');
+      if (mitoMesh && !selectedPart && !quizTarget && showBio) {
+        const pulse = 0.06 + 0.12 * (0.5 + 0.5 * Math.sin(ambientClock * 3.0)) * (activeDrug === 'ouabain' ? 0.35 : 1.0);
+        for (const mat of [].concat(mitoMesh.material)) {
+          mat.emissive.set('#ff8e47');
+          mat.emissiveIntensity = pulse;
+        }
+      }
+
+      const mClock = ambientClock;
+      const mrnaPaths = extras.mrnaPaths || [];
+      const copiiPaths = extras.copiiPaths || [];
+      const secPaths = extras.secretoryPaths || [];
+      const autoPaths = extras.autophagyPaths || [];
+      const atpSites = extras.atpSites || [];
+      const mamSites = extras.mamSites || [];
+
+      let iMrna = 0, iCop = 0, iSec = 0, iAtp = 0, iCa = 0, iDyn = 0;
+      if (showSec && mrnaPaths.length) {
+        for (let i = 0; i < 12; i++) {
+          const path = mrnaPaths[i % mrnaPaths.length];
+          const f = (mClock * 0.24 + i / 12) % 1;
+          const p = samplePath(path, f);
+          const qTan = samplePathQuat(path, f);
+          setIon(sPool.mrna.mesh, iMrna++, p.x, p.y, p.z + 0.03, Math.sin(Math.PI * f) * 0.95, qTan);
+        }
+      }
+      if (showSec && copiiPaths.length) {
+        for (let i = 0; i < 10; i++) {
+          const path = copiiPaths[i % copiiPaths.length];
+          const f = (mClock * 0.36 + i / 10) % 1;
+          const p = samplePath(path, f);
+          setIon(sPool.copii.mesh, iCop++, p.x, p.y, p.z + 0.03, Math.sin(Math.PI * f) * 0.95);
+        }
+      }
+      if (showSec && secPaths.length) {
+        for (let i = 0; i < 12; i++) {
+          const path = secPaths[i % secPaths.length];
+          const f = (mClock * 0.28 + i / 12) % 1;
+          const p = samplePath(path, f);
+          setIon(sPool.secretory.mesh, iSec++, p.x, p.y, p.z + 0.03, Math.sin(Math.PI * f) * 1.05);
+        }
+      }
+      if (showBio && atpSites.length) {
+        const atpRate = activeDrug === 'ouabain' ? 0.16 : 0.42;
+        for (let i = 0; i < 30; i++) {
+          const site = atpSites[i % atpSites.length];
+          const f = (mClock * atpRate + i / 30) % 1;
+          const ang = i * 2.39996 + mClock * 0.4;
+          const rad = 0.04 + 0.28 * f;
+          setIon(sPool.atp.mesh, iAtp++, site.x + Math.cos(ang) * rad, site.y + Math.sin(ang) * rad, site.z + 0.06 + 0.06 * Math.sin(Math.PI * f), Math.sin(Math.PI * f) * 0.92);
+        }
+      }
+      if (showBio && mamSites.length) {
+        for (let i = 0; i < 10; i++) {
+          const site = mamSites[i % mamSites.length];
+          const f = (mClock * 0.55 + i / 10) % 1;
+          const ang = i * 1.9 + mClock * 1.2;
+          setIon(sPool.caMam.mesh, iCa++, site.x + 0.09 * Math.cos(ang) * f, site.y + 0.09 * Math.sin(ang) * f, site.z + 0.05, Math.sin(Math.PI * f) * 0.88);
+        }
+      }
+      if (showAuto && autoPaths.length) {
+        for (let i = 0; i < 10; i++) {
+          const path = autoPaths[i % autoPaths.length];
+          const f = (mClock * 0.26 + i / 10) % 1;
+          const p = samplePath(path, f);
+          setIon(sPool.dynein.mesh, iDyn++, p.x, p.y, p.z + 0.03, Math.sin(Math.PI * f) * 1.02);
+        }
+      }
+
+      for (let i = iMrna; i < sPool.mrna.count; i++) setIon(sPool.mrna.mesh, i, 0, 0, 0, 0);
+      for (let i = iCop; i < sPool.copii.count; i++) setIon(sPool.copii.mesh, i, 0, 0, 0, 0);
+      for (let i = iSec; i < sPool.secretory.count; i++) setIon(sPool.secretory.mesh, i, 0, 0, 0, 0);
+      for (let i = iAtp; i < sPool.atp.count; i++) setIon(sPool.atp.mesh, i, 0, 0, 0, 0);
+      for (let i = iCa; i < sPool.caMam.count; i++) setIon(sPool.caMam.mesh, i, 0, 0, 0, 0);
+      for (let i = iDyn; i < sPool.dynein.count; i++) setIon(sPool.dynein.mesh, i, 0, 0, 0, 0);
+      sPool.mrna.mesh.instanceMatrix.needsUpdate = true;
+      sPool.copii.mesh.instanceMatrix.needsUpdate = true;
+      sPool.secretory.mesh.instanceMatrix.needsUpdate = true;
+      sPool.atp.mesh.instanceMatrix.needsUpdate = true;
+      sPool.caMam.mesh.instanceMatrix.needsUpdate = true;
+      sPool.dynein.mesh.instanceMatrix.needsUpdate = true;
+    }
+
     // 2. MEMBRANE / CRYO-EM ION CHANNEL SCALE ANIMATION
     if (activeScale === 'membrane') {
       const px = extras.pumpX ?? -0.96;
@@ -1900,7 +2100,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     cachedHudBoxes = [];
     const vpRect = viewport.getBoundingClientRect();
     const stageHost = viewport.parentElement || viewport;
-    for (const hud of stageHost.querySelectorAll('.ns-oscilloscope, .ns-legend, .ns-selected-card')) {
+    for (const hud of stageHost.querySelectorAll('.ns-oscilloscope, .ns-legend, .ns-selected-card, .ns-soma-bar')) {
       if (hud.hidden || !hud.offsetWidth || !hud.offsetHeight) continue;
       const r = hud.getBoundingClientRect();
       cachedHudBoxes.push({
@@ -1925,9 +2125,12 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     if (hudBoxesDirty) refreshHudCache();
 
     const key = activeKey();
+    const somaPathObj = key === 'soma' ? (SOMA_PATHWAYS.find(p => p.id === activeSomaPathway) || SOMA_PATHWAYS[0]) : null;
     const stageSet = key.startsWith('type:')
       ? new Set(getNeuronType(activeNeuronType).pinParts || [])
-      : new Set(STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition).stageIdx]?.pinParts || []);
+      : key === 'soma'
+        ? new Set(somaPathObj?.parts || ['Nucleus', 'Nucleolus', 'Nissl_bodies', 'Smooth_ER', 'Golgi_apparatus', 'Mitochondria', 'Lysosomes', 'Peroxisomes', 'Centrosome'])
+        : new Set(STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition).stageIdx]?.pinParts || []);
     const meshes = meshMaps.get(key);
     const dueOcclude = nowMs - lastOccludeCheck > 180;
     let candidates = null;
@@ -2335,6 +2538,12 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       stimulateMode = Boolean(enabled);
       canvas.style.cursor = stimulateMode ? 'crosshair' : 'grab';
     },
+    setSomaPathway(pathwayId) {
+      activeSomaPathway = pathwayId || 'all';
+      applySelectionStyling();
+      hudBoxesDirty = true;
+      updatePins(performance.now());
+    },
     setQuizTarget(partName) {
       quizTarget = partName || null;
       if (quizTarget) {
@@ -2406,6 +2615,9 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
           if (item?.geom) item.geom.dispose();
           if (item?.mat) item.mat.dispose();
         }
+      }
+      for (const rc of ribosomeClouds.values()) {
+        rc.geom60.dispose(); rc.geom40.dispose(); rc.mat60.dispose(); rc.mat40.dispose();
       }
       debyeGeom.dispose(); icfGlowMat.dispose(); ecfGlowMat.dispose();
       stimRingGeom.dispose(); stimRingMat.dispose();

@@ -1112,3 +1112,50 @@ body:has(#neuron-view.active) > footer {
   border-radius: 100px;
   transition: width 40ms linear;
 }
+
+/* Soma & Organelles Metabolic Pathway Bar */
+.ns-soma-bar {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  max-width: 680px;
+  z-index: 6;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: rgba(13, 25, 31, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(114, 184, 170, 0.34);
+  display: grid;
+  gap: 6px;
+}
+.ns-soma-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ns-soma-pills button {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #3c5c5c;
+  background: #14272d;
+  color: #cfe4dc;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ns-soma-pills button:hover {
+  border-color: #79d4bc;
+  color: #f3fff9;
+}
+.ns-soma-pills button[aria-pressed="true"] {
+  background: #1f4b43;
+  border-color: #70e8c2;
+  color: #ecfff8;
+}
+.ns-soma-caption {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #b7d2cb;
+}

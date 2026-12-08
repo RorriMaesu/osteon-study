@@ -1,7 +1,7 @@
 import { courseRouteLabel } from './course-home.js';
 import { setLearningContext } from './learning-context.js';
 import {
-  CONDUCTION_RACE_SPECS, NEURON_TYPES, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  CONDUCTION_RACE_SPECS, NEURON_TYPES, SOMA_PATHWAYS, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
   createHodgkinHuxleyLab, getNeuronType, sampleElectrophysiology, sampleNeuronTypeElectrophysiology, stageIndexAt
 } from './neuron-studio-data.js';
 import { mountNeuronStudioScene } from './neuron-studio-scene.js';
@@ -454,6 +454,13 @@ export function initNeuronStudio(root) {
                   </div>
                 </div>
 
+                <div class="ns-soma-bar" data-ns-soma-bar hidden aria-label="Organelle metabolic pathways">
+                  <div class="ns-soma-pills" role="group" aria-label="Filter organelle pathway">
+                    ${SOMA_PATHWAYS.map(p => `<button type="button" data-ns-soma-path="${p.id}" aria-pressed="${p.id === 'all'}">${escapeHtml(p.label)}</button>`).join('')}
+                  </div>
+                  <p class="ns-soma-caption" data-ns-soma-caption>${escapeHtml(SOMA_PATHWAYS[0].caption)}</p>
+                </div>
+
                 <div class="ns-legend" aria-label="Ion and molecule color key">
                   <span><i style="background:#ffc85c"></i>Na⁺ / AP</span>
                   <span><i style="background:#45e3d3"></i>K⁺ / Graded</span>
@@ -838,6 +845,10 @@ export function initNeuronStudio(root) {
       qa('[data-ns-scale]').forEach(btn => {
         btn.setAttribute('aria-pressed', String(btn.dataset.nsScale === scaleId));
       });
+      const somaBar = q('[data-ns-soma-bar]');
+      if (somaBar) somaBar.hidden = scaleId !== 'soma';
+      const oscEl = q('.ns-oscilloscope');
+      if (oscEl) oscEl.hidden = scaleId === 'soma';
       renderPartList();
       if (quizActive) pickNextQuizTarget();
     }
@@ -1264,6 +1275,17 @@ export function initNeuronStudio(root) {
           refreshScaleUI(target);
           applyTime(t);
         });
+      };
+    });
+
+    qa('[data-ns-soma-path]').forEach(btn => {
+      btn.onclick = () => {
+        const pid = btn.dataset.nsSomaPath || 'all';
+        qa('[data-ns-soma-path]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.nsSomaPath === pid)));
+        const pObj = SOMA_PATHWAYS.find(p => p.id === pid) || SOMA_PATHWAYS[0];
+        const cap = q('[data-ns-soma-caption]');
+        if (cap) cap.textContent = pObj.caption;
+        controller?.setSomaPathway(pid);
       };
     });
 

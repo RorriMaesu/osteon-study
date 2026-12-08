@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { Box3, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  CONDUCTION_RACE_SPECS, NEURON_TYPES, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  CONDUCTION_RACE_SPECS, NEURON_TYPES, SOMA_PATHWAYS, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
   createHodgkinHuxleyLab, sampleElectrophysiology, sampleNeuronTypeElectrophysiology, stageIndexAt
 } from '../src/neuron-studio-data.js';
 import { structureIndex } from '../src/ap2-model-index.js';
@@ -556,4 +556,45 @@ test('Round-2 glTF UVWave V-tags, spatial soma gradients, morph targets, and uni
   assert.ok(sampleNeuronTypeElectrophysiology('autonomic', 0.86, 0).muscleContract > 0.6, 'Autonomic varicosity discharge drives muscleContract');
   assert.ok(Array.isArray(CONDUCTION_RACE_SPECS) && CONDUCTION_RACE_SPECS.length >= 5, 'CONDUCTION_RACE_SPECS should define comparative neuron conduction speeds');
   assert.ok(CONDUCTION_RACE_SPECS[0].speedMs >= 100 && CONDUCTION_RACE_SPECS.at(-1).speedMs <= 2, 'Race speeds should span >=100 m/s down to <=2 m/s C-fiber');
+});
+
+test('Soma & Organelles hero GLB and embedded neuronal organelles meet Cryo-ET ultrastructure contracts', async () => {
+  assert.ok(STUDIO_SCALES.some(s => s.id === 'soma'), 'STUDIO_SCALES must expose the Soma & Organelles scale');
+  assert.equal(SOMA_PATHWAYS.length, 4, 'SOMA_PATHWAYS should define All + 3 metabolic pathways');
+
+  const soma = await loadStudioGlb('assets/ap2-neuro/neuron-studio-soma.glb');
+  const expected = [
+    'Cell_body_Soma', 'Cytoplasm_gel', 'Nucleus', 'Nucleolus', 'Nissl_bodies',
+    'Smooth_ER', 'Golgi_apparatus', 'Mitochondria', 'Lysosomes', 'Peroxisomes',
+    'Centrosome', 'Free_polyribosomes', 'Cytoskeleton_microtubules'
+  ];
+  for (const name of expected) {
+    assert.ok(soma.meshes.has(name), `neuron-studio-soma.glb missing organelle mesh ${name}`);
+    assert.ok(STUDIO_PARTS[name], `STUDIO_PARTS missing catalog entry for ${name}`);
+  }
+  assert.ok(soma.meshes.get('Golgi_apparatus').morphTargetDictionary?.Bud !== undefined, 'Hero Golgi must export Bud 3D morph target');
+  assert.ok((soma.meshes.get('Nissl_bodies').userData.ribosome_instances?.length || 0) >= 600, 'Hero Rough ER must export >= 100 GPU-instanced 80S ribosome anchors');
+  assert.ok((soma.meshes.get('Nucleus').userData.mrna_paths?.length || 0) >= 3, 'Hero Nucleus must export mRNA nuclear export paths');
+  assert.ok((soma.meshes.get('Golgi_apparatus').userData.copii_paths?.length || 0) >= 2, 'Hero Golgi must export COPII shuttle paths');
+  assert.ok((soma.meshes.get('Golgi_apparatus').userData.secretory_paths?.length || 0) >= 2, 'Hero Golgi must export anterograde secretory paths');
+  assert.ok((soma.meshes.get('Mitochondria').userData.atp_sites?.length || 0) >= 15, 'Hero Mitochondria must export 5 ATP sites');
+  assert.ok((soma.meshes.get('Smooth_ER').userData.mam_sites?.length || 0) >= 6, 'Hero Smooth ER must export MAM Ca2+ sites');
+  assert.ok((soma.meshes.get('Lysosomes').userData.autophagy_paths?.length || 0) >= 1, 'Hero Lysosomes must export retrograde autophagy paths');
+
+  for (const pw of SOMA_PATHWAYS) {
+    if (!pw.parts) continue;
+    for (const part of pw.parts) {
+      assert.ok(soma.meshes.has(part), `SOMA_PATHWAYS/${pw.id} references missing mesh ${part}`);
+    }
+  }
+
+  // Verify new micro-organelles are also embedded inside whole multipolar cell and specialized neuron types
+  const cell = await loadStudioGlb('assets/ap2-neuro/neuron-studio-cell.glb');
+  for (const name of ['Lysosomes', 'Peroxisomes', 'Centrosome']) {
+    assert.ok(cell.meshes.has(name), `neuron-studio-cell.glb missing upgraded organelle ${name}`);
+  }
+  const anax = await loadStudioGlb('assets/ap2-neuro/neuron-type-anaxonic.glb');
+  for (const name of ['Lysosomes', 'Peroxisomes', 'Centrosome']) {
+    assert.ok(anax.meshes.has(name), `neuron-type-anaxonic.glb missing upgraded organelle ${name}`);
+  }
 });
