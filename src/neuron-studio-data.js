@@ -2,8 +2,8 @@
 // real-time Hodgkin-Huxley + synaptic compartment ODE solver, and anatomical catalog
 // for the 3D Neuron Studio (aligned with OpenStax A&P 2e §§12.2, 12.4, 12.5).
 
-import { NEURON_TYPE_PARTS, NEURON_TYPES, getNeuronType, sampleNeuronTypeElectrophysiology } from './neuron-types-data.js';
-export { NEURON_TYPES, getNeuronType, sampleNeuronTypeElectrophysiology };
+import { CONDUCTION_RACE_SPECS, NEURON_TYPE_PARTS, NEURON_TYPES, getNeuronType, sampleNeuronTypeElectrophysiology } from './neuron-types-data.js';
+export { CONDUCTION_RACE_SPECS, NEURON_TYPES, getNeuronType, sampleNeuronTypeElectrophysiology };
 
 export const STUDIO_SCALES = [
   { id: 'cell', label: '1 · Whole Neuron', asset: 'assets/ap2-neuro/neuron-studio-cell.glb', camera: [-0.35, 0.55, 7.65], target: [-0.45, 0.0, 0.0] },

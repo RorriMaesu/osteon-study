@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -12,6 +11,30 @@ import {
   STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
   getNeuronType, sampleElectrophysiology, sampleNeuronTypeElectrophysiology
 } from './neuron-studio-data.js';
+
+// Calibrated dark-field scientific microscopy PMREM light-studio (replaces sterile white-box RoomEnvironment!)
+function createMicroscopyEnvScene() {
+  const env = new THREE.Scene();
+  env.background = new THREE.Color(0x0b171c);
+  const makePanel = (color, intensity, w, h, pos, look) => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide })
+    );
+    m.position.set(...pos);
+    m.lookAt(...look);
+    env.add(m);
+  };
+  // Warm scientific key softbox (upper front-right)
+  makePanel(0xfff1dc, 2.2, 6.5, 4.5, [5.5, 6.0, 5.5], [0, 0, 0]);
+  // Cool cryo-EM cyan rim strip (rear-left)
+  makePanel(0x7be8ff, 2.0, 7.5, 3.2, [-6.5, 3.2, -5.0], [0, 0, 0]);
+  // Subtle overhead microscopy condenser ring glow
+  makePanel(0xd8f4ff, 1.15, 5.0, 5.0, [0.0, 7.5, 0.5], [0, 0, 0]);
+  // Warm organic tissue bounce floor
+  makePanel(0x28454d, 0.85, 10.0, 10.0, [0.0, -5.5, 0.5], [0, 0, 0]);
+  return env;
+}
 
 const ROLE_COLORS = {
   organelle: '#9dd6c8',
@@ -133,14 +156,24 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.localClippingEnabled = true;
+
+  // Gentle biological dark-field depth fog
+  scene.fog = new THREE.FogExp2(0x0c191e, 0.022);
+
+  // Interactive coronal Z cross-section slicing plane (off by default at z = +10)
+  const slicePlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 10.0);
+  let sliceDepth = 1.0; // 1.0 = no clip, 0.0 = deep rear slice
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  const envScene = createMicroscopyEnvScene();
+  const envRT = pmrem.fromScene(envScene, 0.045);
+  disposeGroup(envScene);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.50;
+  scene.environmentIntensity = 0.62;
 
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
@@ -270,19 +303,29 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     uInternodeMaxX: { value: 0.68 }
   };
 
-  // Live membrane potential polarity strips in Scene 2 (ECF top + ICF bottom)
+  // Organic Debye electrostatic charge-layer halo in Scene 2 (replaces rigid flat PlaneGeometry slabs!)
   const polarityGroup = new THREE.Group();
-  const icfGlowMat = new THREE.MeshBasicMaterial({ color: 0x4580ff, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
-  const ecfGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.10, depthWrite: false, side: THREE.DoubleSide });
-  const icfPlate = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.9), icfGlowMat);
-  icfPlate.rotation.x = -Math.PI * 0.5;
-  icfPlate.position.set(0.0, -0.34, -0.06);
-  const ecfPlate = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.9), ecfGlowMat);
-  ecfPlate.rotation.x = -Math.PI * 0.5;
-  ecfPlate.position.set(0.0, 0.36, -0.06);
-  polarityGroup.add(icfPlate, ecfPlate);
+  const debyeGeom = new THREE.SphereGeometry(0.014, 8, 6);
+  const icfGlowMat = new THREE.MeshBasicMaterial({ color: 0x4e8cff, transparent: true, opacity: 0.42, depthWrite: false });
+  const ecfGlowMat = new THREE.MeshBasicMaterial({ color: 0xffc052, transparent: true, opacity: 0.34, depthWrite: false });
+  const icfDebye = new THREE.InstancedMesh(debyeGeom, icfGlowMat, 36);
+  const ecfDebye = new THREE.InstancedMesh(debyeGeom, ecfGlowMat, 36);
+  icfDebye.frustumCulled = false;
+  ecfDebye.frustumCulled = false;
+  polarityGroup.add(icfDebye, ecfDebye);
   polarityGroup.visible = false;
   scene.add(polarityGroup);
+
+  // Interactive 3D click-to-stimulate expanding ripple ring
+  const stimRingGeom = new THREE.RingGeometry(0.04, 0.075, 28);
+  const stimRingMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false });
+  const stimRing = new THREE.Mesh(stimRingGeom, stimRingMat);
+  stimRing.visible = false;
+  stimRing.renderOrder = 6;
+  scene.add(stimRing);
+  let stimRippleAge = 99.0;
+  let stimulateMode = false;
+  let activeStimBranch = -1; // For Anaxonic direct-on-branch radial click stimulation!
 
   // Pharmacology 3D drug blocker markers (vivid magenta-violet docking plugs!)
   const drugGroup = new THREE.Group();
@@ -385,6 +428,9 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
   const scratchDivePos = new THREE.Vector3();
   const scratchDiveTgt = new THREE.Vector3();
   const scratchNdc = new THREE.Vector2();
+  const scratchTan = new THREE.Vector3();
+  const scratchQuat = new THREE.Quaternion();
+  const unitX = new THREE.Vector3(1, 0, 0);
   const restLeakBase = [
     new THREE.Vector3(-2.35, 0.35, 0.12),
     new THREE.Vector3(-2.55, -0.32, 0.10),
@@ -513,7 +559,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
 
   function toBiologicalPhysicalMat(srcMat, obj, scaleId) {
     const isCellLike = scaleId === 'cell' || scaleId.startsWith('type:');
-    const isAxoplasm = obj.name === 'Axoplasm_core';
+    const isAxoplasm = obj.name === 'Axoplasm_core' || obj.name === 'Cytoplasm_gel';
     const isGhostTarget = obj.name === 'Target_neuron_ghost';
     const isParallelFibers = obj.name === 'Parallel_fibers';
     const isMyelin = isCellLike && obj.name === 'Myelin_sheath';
@@ -521,14 +567,14 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     const isProtein = PROTEIN_NAMES.has(obj.name);
     const isOrganelle = obj.name === 'Nissl_bodies' || obj.name === 'Golgi_apparatus' || obj.name === 'Mitochondria' || obj.name === 'Presynaptic_mitochondrion';
     const transparent = isAxoplasm || isAstro || isGhostTarget || isParallelFibers ? true : Boolean(srcMat.transparent);
-    const opacity = isAxoplasm ? 0.36 : isGhostTarget ? 0.34 : isParallelFibers ? 0.78 : isAstro ? 0.88 : (srcMat.opacity ?? 1.0);
+    const opacity = obj.name === 'Cytoplasm_gel' ? 0.22 : isAxoplasm ? 0.34 : isGhostTarget ? 0.34 : isParallelFibers ? 0.78 : isAstro ? 0.88 : (srcMat.opacity ?? 1.0);
     const pbr = new THREE.MeshPhysicalMaterial({
       color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
       map: srcMat.map || null,
       normalMap: srcMat.normalMap || null,
       normalScale: srcMat.normalScale ? srcMat.normalScale.clone() : new THREE.Vector2(1.0, 1.0),
       roughnessMap: srcMat.roughnessMap || null,
-      roughness: (isAxoplasm || isGhostTarget) ? 0.12 : isProtein ? 0.46 : (srcMat.roughness ?? 0.36),
+      roughness: (isAxoplasm || isGhostTarget) ? 0.12 : isProtein ? 0.42 : (srcMat.roughness ?? 0.34),
       metalness: srcMat.metalness ?? 0.0,
       metalnessMap: srcMat.metalnessMap || null,
       emissive: srcMat.emissive ? srcMat.emissive.clone() : new THREE.Color(0),
@@ -538,15 +584,17 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       depthWrite: !transparent || opacity >= 0.86,
       vertexColors: Boolean(obj.geometry.getAttribute('color')),
       side: isMyelin ? THREE.DoubleSide : THREE.FrontSide,
-      clearcoat: isMyelin ? 0.36 : (isAxoplasm || isGhostTarget) ? 0.50 : isProtein ? 0.04 : 0.14,
-      clearcoatRoughness: isMyelin ? 0.18 : 0.28,
+      clearcoat: isMyelin ? 0.38 : (isAxoplasm || isGhostTarget) ? 0.50 : isProtein ? 0.06 : 0.16,
+      clearcoatRoughness: isMyelin ? 0.18 : 0.26,
       iridescence: isMyelin ? 0.34 : 0.0,
       iridescenceIOR: 1.38,
-      sheen: isProtein ? 0.28 : isOrganelle ? 0.22 : 0.0,
+      sheen: isProtein ? 0.30 : isOrganelle ? 0.24 : 0.0,
       sheenColor: new THREE.Color(0xe6f2ee),
-      transmission: isAxoplasm ? 0.58 : isGhostTarget ? 0.48 : 0.0,
+      transmission: obj.name === 'Cytoplasm_gel' ? 0.50 : isAxoplasm ? 0.58 : isGhostTarget ? 0.48 : 0.0,
       ior: (isAxoplasm || isGhostTarget) ? 1.35 : 1.45,
-      thickness: (isAxoplasm || isGhostTarget) ? 0.22 : 0.0
+      thickness: (isAxoplasm || isGhostTarget) ? 0.22 : 0.0,
+      clippingPlanes: [slicePlane],
+      clipShadows: true
     });
     if (isAxoplasm || isGhostTarget) {
       obj.renderOrder = 2;
@@ -562,7 +610,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     pbr.userData.baseEmissiveIntensity = pbr.emissiveIntensity;
     if (isCellLike && MEMBRANE_WAVE_NAMES.has(obj.name)) {
       injectMembraneWaveShader(pbr);
-    } else if (scaleId === 'cell' && obj.name === 'Myelin_sheath') {
+    } else if (isCellLike && obj.name === 'Myelin_sheath') {
       injectMyelinPeelShader(pbr);
     } else {
       const sssSpec = SUBSURFACE_TISSUES.get(obj.name);
@@ -571,32 +619,54 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     return pbr;
   }
 
-  // GPU-instanced undulating fluid mosaic phospholipids from Blender-exported lattice!
+  // Unified GPU-instanced undulating fluid mosaic phospholipids with gently-curved cis-unsaturated acyl tails,
+  // matching PBR shading, transmembrane voltage headgroup tinting, and Exploded View coupling!
   function buildFluidBilayer(scaleId, entries, mode) {
     if (!entries || !entries.length) return null;
     const stride = mode === 'membrane' ? 5 : 3;
     const count = Math.floor(entries.length / stride);
     if (!count) return null;
     const group = new THREE.Group();
-    const headGeom = new THREE.SphereGeometry(mode === 'membrane' ? 0.036 : 0.027, 10, 8);
-    const tailGeom = new THREE.CylinderGeometry(mode === 'membrane' ? 0.0075 : 0.0068, mode === 'membrane' ? 0.0072 : 0.0065, mode === 'membrane' ? 0.19 : 0.082, 6);
-    const headMat = new THREE.MeshPhysicalMaterial({ color: 0xe8c892, roughness: 0.28, metalness: 0.0, clearcoat: 0.18 });
-    const tailMat = new THREE.MeshPhysicalMaterial({ color: 0xb39058, roughness: 0.34, metalness: 0.0 });
-    const heads = new THREE.InstancedMesh(headGeom, headMat, count * 2);
+    const isMem = mode === 'membrane';
+    const headGeom = new THREE.SphereGeometry(isMem ? 0.036 : 0.027, 10, 7);
+    const tailLen = isMem ? 0.185 : 0.078;
+    // Gently sinuous organic cis-unsaturated fatty-acid tail curve (matches baked front border tails!)
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, tailLen * 0.5, 0),
+      new THREE.Vector3(isMem ? 0.008 : 0.004, tailLen * 0.12, isMem ? 0.005 : 0.002),
+      new THREE.Vector3(isMem ? -0.006 : -0.003, -tailLen * 0.22, isMem ? -0.004 : -0.002),
+      new THREE.Vector3(0, -tailLen * 0.5, 0)
+    ]);
+    const tailGeom = new THREE.TubeGeometry(tailCurve, 6, isMem ? 0.0072 : 0.0065, 5, false);
+    const ecfHeadMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe8c892, roughness: 0.28, metalness: 0.0, clearcoat: 0.16,
+      clippingPlanes: [slicePlane]
+    });
+    const icfHeadMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe8c892, roughness: 0.28, metalness: 0.0, clearcoat: 0.16,
+      clippingPlanes: [slicePlane]
+    });
+    const tailMat = new THREE.MeshPhysicalMaterial({
+      color: 0xb6935a, roughness: 0.34, metalness: 0.0,
+      clippingPlanes: [slicePlane]
+    });
+    const headsTop = new THREE.InstancedMesh(headGeom, ecfHeadMat, count);
+    const headsBot = new THREE.InstancedMesh(headGeom, icfHeadMat, count);
     const tails = new THREE.InstancedMesh(tailGeom, tailMat, count * 2);
-    heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    headsTop.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    headsBot.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     tails.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    heads.receiveShadow = true;
-    heads.castShadow = false;
-    tails.castShadow = false;
-    group.add(heads, tails);
-    return { group, heads, tails, entries, count, stride, mode };
+    headsTop.receiveShadow = true;
+    headsBot.receiveShadow = true;
+    group.add(headsTop, headsBot, tails);
+    const parentName = mode === 'synapse-pre' ? 'Presynaptic_terminal' : mode === 'synapse-post' ? 'Postsynaptic_membrane' : null;
+    return { group, headsTop, headsBot, tails, ecfHeadMat, icfHeadMat, entries, count, stride, mode, parentName };
   }
 
   function animateFluidBilayer(fb, clockSec) {
     if (!fb) return;
-    const { heads, tails, entries, count, stride, mode } = fb;
-    let hi = 0, ti = 0;
+    const { headsTop, headsBot, tails, entries, count, stride, mode } = fb;
+    let ti = 0;
     for (let i = 0; i < count; i++) {
       const o = i * stride;
       const x = entries[o];
@@ -609,28 +679,30 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         const yBot = -0.242 + baseY + ripple;
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 0.90, 1);
-        dummy.position.set(x, yTop, z); dummy.updateMatrix(); heads.setMatrixAt(hi++, dummy.matrix);
-        dummy.position.set(x, yBot, z); dummy.updateMatrix(); heads.setMatrixAt(hi++, dummy.matrix);
+        dummy.position.set(x, yTop, z); dummy.updateMatrix(); headsTop.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x, yBot, z); dummy.updateMatrix(); headsBot.setMatrixAt(i, dummy.matrix);
         dummy.scale.set(1, 1, 1);
-        const tilt = 0.09 * Math.sin(clockSec * 1.6 + i);
+        const tilt = 0.08 * Math.sin(clockSec * 1.6 + i);
         dummy.rotation.set(tilt, rot, tilt * 0.7);
-        dummy.position.set(x - 0.008, yTop - 0.12, z); dummy.updateMatrix(); tails.setMatrixAt(ti++, dummy.matrix);
-        dummy.position.set(x + 0.008, yBot + 0.12, z); dummy.updateMatrix(); tails.setMatrixAt(ti++, dummy.matrix);
+        dummy.position.set(x - 0.009, yTop - 0.118, z); dummy.updateMatrix(); tails.setMatrixAt(ti++, dummy.matrix);
+        dummy.rotation.set(-tilt, rot + 1.8, -tilt * 0.7);
+        dummy.position.set(x + 0.009, yBot + 0.118, z); dummy.updateMatrix(); tails.setMatrixAt(ti++, dummy.matrix);
       } else {
-        // Synapse pre (y=0.20..0.31) or post (y=-0.14..-0.25)
         const dir = baseY >= 0 ? 1 : -1;
         const yA = baseY + ripple * 0.65;
         const yB = baseY + dir * 0.11 + ripple * 0.65;
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
-        dummy.position.set(x, yA, z); dummy.updateMatrix(); heads.setMatrixAt(hi++, dummy.matrix);
-        dummy.position.set(x, yB, z); dummy.updateMatrix(); heads.setMatrixAt(hi++, dummy.matrix);
+        dummy.position.set(x, yA, z); dummy.updateMatrix(); headsTop.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x, yB, z); dummy.updateMatrix(); headsBot.setMatrixAt(i, dummy.matrix);
         dummy.rotation.set(0.06 * Math.sin(clockSec * 1.5 + i), rot, 0);
         dummy.position.set(x - 0.007, 0.5 * (yA + yB), z); dummy.updateMatrix(); tails.setMatrixAt(ti++, dummy.matrix);
+        dummy.rotation.set(-0.06 * Math.sin(clockSec * 1.5 + i), rot + 2.0, 0);
         dummy.position.set(x + 0.007, 0.5 * (yA + yB), z); dummy.updateMatrix(); tails.setMatrixAt(ti++, dummy.matrix);
       }
     }
-    heads.instanceMatrix.needsUpdate = true;
+    headsTop.instanceMatrix.needsUpdate = true;
+    headsBot.instanceMatrix.needsUpdate = true;
     tails.instanceMatrix.needsUpdate = true;
   }
 
@@ -660,6 +732,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       if (obj.userData.node_centers) extras.nodeCenters = chunkVec3(obj.userData.node_centers);
       if (obj.userData.node_wave_u) extras.nodeWaveU = obj.userData.node_wave_u;
       if (obj.userData.internode2_x) {
+        extras.internode2X = obj.userData.internode2_x;
         myelinPeelUniforms.uInternodeMinX.value = obj.userData.internode2_x[0];
         myelinPeelUniforms.uInternodeMaxX.value = obj.userData.internode2_x[1];
       }
@@ -781,6 +854,11 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       }, 24);
     }
     fitShadowFrustum(scaleId);
+    const ex = scaleExtras.get(nextKey);
+    if (ex?.internode2X) {
+      myelinPeelUniforms.uInternodeMinX.value = ex.internode2X[0];
+      myelinPeelUniforms.uInternodeMaxX.value = ex.internode2X[1];
+    }
     for (const [id, group] of models) group.visible = (id === nextKey);
     for (const [id, pool] of Object.entries(pools)) pool.root.visible = (id === scaleId);
     polarityGroup.visible = scaleId === 'membrane';
@@ -823,7 +901,7 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     if (!meshes) return;
     const isSpecialized = key.startsWith('type:');
     const stage = isSpecialized
-      ? sampleNeuronTypeElectrophysiology(activeNeuronType, activeTime, neuronSubMode).stage
+      ? sampleNeuronTypeElectrophysiology(activeNeuronType, activeTime, neuronSubMode, { drug: activeDrug, condition: activeCondition, myelinPeel }).stage
       : STUDIO_STAGES[sampleElectrophysiology(activeTime, activeCondition, { drug: activeDrug, myelinPeel }).stageIdx];
     const focusSet = new Set(stage?.focusParts || []);
     const isOuterShell = name => name === 'Cell_body_Soma' || name === 'Presynaptic_terminal' || name === 'Postsynaptic_membrane' || name === 'Schwann_cells' || name === 'Satellite_glial_cells';
@@ -894,6 +972,15 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     return scratchTmp.copy(pts[i]).lerp(pts[i + 1], u - i);
   }
 
+  function samplePathQuat(pts, frac) {
+    if (!pts || pts.length < 2) return scratchQuat.identity();
+    const u = Math.max(0, Math.min(1, frac)) * (pts.length - 1);
+    const i = Math.min(pts.length - 2, Math.floor(u));
+    scratchTan.subVectors(pts[i + 1], pts[i]);
+    if (scratchTan.lengthSq() < 1e-8) return scratchQuat.identity();
+    return scratchQuat.setFromUnitVectors(unitX, scratchTan.normalize());
+  }
+
   function updateDrugMarkers(scaleId, extras, clockSec) {
     for (const p of drugPlugs) p.visible = false;
     if (activeDrug === 'none') return;
@@ -941,6 +1028,20 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         mesh.position.copy(bp);
       }
     }
+    // Keep GPU-instanced fluid bilayer sheets locked to their parent membrane during Exploded View!
+    const fbs = fluidBilayers.get(scaleId);
+    if (fbs) {
+      for (const fb of fbs) {
+        if (fb.parentName) {
+          const off = EXPLODE_OFFSETS[fb.parentName];
+          if (off && explodeAmount > 0.001) {
+            fb.group.position.set(off[0] * explodeAmount, off[1] * explodeAmount, off[2] * explodeAmount);
+          } else {
+            fb.group.position.set(0, 0, 0);
+          }
+        }
+      }
+    }
   }
 
   // Real-time 60-144fps animation update driven by normalized timeline t OR live Hodgkin-Huxley sandbox
@@ -956,18 +1057,57 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       const meshes = meshMaps.get(key);
       if (!meshes) return;
       applyExplode(key);
-      for (const p of drugPlugs) p.visible = false;
       const extras = scaleExtras.get(key) || {};
       const motionClock = isPlaying ? clockSec : (clockSec + ambientClock * 0.22);
-      const tState = sampleNeuronTypeElectrophysiology(activeNeuronType, t, neuronSubMode);
+      const tState = sampleNeuronTypeElectrophysiology(activeNeuronType, t, neuronSubMode, {
+        drug: activeDrug,
+        condition: cond,
+        myelinPeel: effectivePeel
+      });
+
+      // Place 3D magenta drug plugs on specialized spiking neurons (zero plugs when TTX spares graded Bipolar/Anaxonic!)
+      for (const p of drugPlugs) p.visible = false;
+      if (activeDrug !== 'none') {
+        const pulse = 0.92 + 0.16 * Math.sin(ambientClock * 5.0);
+        const placePlug = (i, x, y, z, sc = 1.0) => {
+          const p = drugPlugs[i];
+          if (!p) return;
+          p.visible = true;
+          p.position.set(x, y, z);
+          p.rotation.set(ambientClock * 0.8, ambientClock * 1.1, 0);
+          p.scale.setScalar(sc * pulse);
+        };
+        if (activeDrug === 'ttx' && !tState.isGraded) {
+          if (extras.nodeCenters?.length) {
+            extras.nodeCenters.slice(0, 3).forEach((nc, idx) => placePlug(idx, nc.x, nc.y + 0.08, nc.z + 0.06, 1.05));
+          } else if (extras.signalPath?.length) {
+            const p0 = samplePath(extras.signalPath, 0.30);
+            placePlug(0, p0.x, p0.y + 0.08, p0.z + 0.06, 1.15);
+          }
+        } else if (activeDrug === 'botulinum') {
+          if (extras.varicositySites?.length) {
+            extras.varicositySites.slice(0, 3).forEach((vs, idx) => placePlug(idx, vs.x, vs.y + 0.07, vs.z + 0.06, 0.90));
+          } else if (extras.signalPath?.length) {
+            const pe = extras.signalPath[extras.signalPath.length - 1];
+            placePlug(0, pe.x, pe.y + 0.08, pe.z + 0.06, 1.15);
+          }
+        }
+      }
+
+      // Specialized 3D structural morph targets (DRG Pacinian compression + Autonomic smooth muscle contraction!)
+      const pacMesh = meshes.get('Sensory_receptor_ending');
+      if (pacMesh?.morphTargetInfluences) pacMesh.morphTargetInfluences[0] = tState.pacinianCompress || 0.0;
+      const smMesh = meshes.get('Smooth_muscle_effector');
+      if (smMesh?.morphTargetInfluences) smMesh.morphTargetInfluences[0] = tState.muscleContract || 0.0;
 
       waveUniforms.uWaveU.value = tState.waveU;
       waveUniforms.uWaveWidth.value = tState.waveWidth;
       waveUniforms.uWaveStrength.value = tState.waveStrength;
-      waveUniforms.uWaveColor.value.set(tState.isGraded ? '#6ef2d6' : '#ffcb59');
+      waveUniforms.uWaveColor.value.set(cond === 'inhibitory' ? '#5e95ff' : tState.isGraded ? '#6ef2d6' : '#ffcb59');
       waveUniforms.uHyperU.value = tState.hyperU;
       waveUniforms.uHyperStrength.value = tState.hyperStrength;
-      waveUniforms.uLeakStrength.value = 0.0;
+      waveUniforms.uLeakU.value = tState.leakU ?? 0.50;
+      waveUniforms.uLeakStrength.value = tState.leakStrength || 0.0;
       waveUniforms.uBypassStem.value = tState.shaderMode === 'bypass_t_junction' ? 1.0 : 0.0;
       waveUniforms.uTagGlow.value = tState.tagGlow || 0.0;
 
@@ -988,35 +1128,51 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       const varSites = extras.varicositySites || [];
       const varU = extras.varicosityU || [];
 
-      if (sigPath.length) {
-        const count = tState.isGraded ? 20 : 32;
+      if (sigPath.length && (tState.isGraded || tState.firesSpike)) {
+        const count = tState.isGraded ? 20 : 30;
+        const maxFrac = tState.demyelBlocked ? 0.48 : 1.0;
         for (let i = 0; i < count; i++) {
-          const frac = (motionClock * (activeNeuronType === 'autonomic' ? 0.34 : 0.62) + i / count) % 1;
+          const frac = ((motionClock * (activeNeuronType === 'autonomic' ? 0.34 : 0.62) + i / count) % 1) * maxFrac;
           const p = samplePath(sigPath, frac);
+          const qTan = samplePathQuat(sigPath, frac);
           const nearWave = Math.exp(-((frac - tState.waveU) ** 2) / (tState.isGraded ? 0.032 : 0.008));
           const decay = activeNeuronType === 'anaxonic' ? Math.exp(-frac * 1.15) : 1.0;
           const sc = (0.28 + 0.96 * nearWave) * decay;
           if (tState.isGraded) setIon(cellPool.k.mesh, kCount++, p.x, p.y, p.z + 0.04, sc);
-          else setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.03, sc);
+          else setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.03, sc, qTan);
         }
       }
 
-      // Bidirectional anaxonic radial spread OR interneuron basket fanout across all sibling branches!
-      if (branchPaths.length) {
+      // Radial demyelination leak bursts on demyelinated DRG / Pyramidal / Purkinje!
+      if (tState.demyelBlocked && sigPath.length && tState.leakStrength > 0.1) {
+        for (let i = 0; i < 12; i++) {
+          const fLeak = (motionClock * 0.95 + i / 12) % 1;
+          const p = samplePath(sigPath, 0.42 + (i / 11) * 0.12);
+          const ang = i * 2.39996 + motionClock * 0.7;
+          const rad = 0.07 + 0.30 * fLeak;
+          const sc = Math.sin(Math.PI * fLeak) * 0.92;
+          if (kCount < cellPool.k.count) setIon(cellPool.k.mesh, kCount++, p.x, p.y + Math.cos(ang) * rad, p.z + Math.sin(ang) * rad, sc);
+        }
+      }
+
+      // Bidirectional anaxonic radial spread (respects clicked activeStimBranch!) OR interneuron basket fanout
+      if (branchPaths.length && (tState.isGraded || tState.firesSpike)) {
         const isAnax = activeNeuronType === 'anaxonic';
+        const stimIdx = (isAnax && activeStimBranch >= 0 && activeStimBranch < branchPaths.length) ? activeStimBranch : 0;
         for (let b = 0; b < branchPaths.length; b++) {
           const bp = branchPaths[b];
           for (let j = 0; j < 3; j++) {
             const frac = (motionClock * (isAnax ? 0.42 : 0.72) + (b * 0.17 + j * 0.33)) % 1;
-            const p = samplePath(bp, isAnax && b === 0 ? 1.0 - frac : frac);
-            const sc = isAnax ? (0.85 * Math.exp(-frac * 1.35) * Math.sin(Math.PI * frac)) : (0.78 * Math.sin(Math.PI * frac));
+            const rev = isAnax && b === stimIdx;
+            const p = samplePath(bp, rev ? 1.0 - frac : frac);
+            const qTan = samplePathQuat(bp, rev ? 1.0 - frac : frac);
+            const sc = isAnax ? ((rev ? 1.05 : 0.72) * Math.exp(-frac * (rev ? 0.55 : 1.45)) * Math.sin(Math.PI * frac)) : (0.78 * Math.sin(Math.PI * frac));
             if (isAnax && kCount < cellPool.k.count) setIon(cellPool.k.mesh, kCount++, p.x, p.y, p.z + 0.04, sc);
-            else if (!isAnax && pulseCount < cellPool.pulse.count) setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.03, sc);
+            else if (!isAnax && pulseCount < cellPool.pulse.count) setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.03, sc, qTan);
           }
         }
       }
 
-      // Pyramidal apical Ca2+ plateau bursts descending apical dendrite
       if (apicalPath.length && tState.tagGlow > 0.05) {
         for (let i = 0; i < 12; i++) {
           if (naCount >= cellPool.na.count) break;
@@ -1026,7 +1182,6 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         }
       }
 
-      // Purkinje Climbing Fiber golden Ca2+ Complex Spike bursts racing up the climbing axon!
       if (climbingPath.length && tState.tagGlow > 0.05) {
         for (let i = 0; i < 14; i++) {
           if (naCount >= cellPool.na.count) break;
@@ -1036,20 +1191,21 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         }
       }
 
-      // Synchronized nodal Na+ influx at Nodes of Ranvier (Pseudounipolar, Pyramidal, Purkinje)
-      nodeCenters.forEach((nc, idx) => {
-        const nu = nodeWaveU[idx] ?? 0.55;
-        const prox = 0.25 + 0.95 * Math.exp(-((tState.waveU - nu) ** 2) / 0.005);
-        for (let j = 0; j < 6; j++) {
-          if (naCount >= cellPool.na.count) break;
-          const ang = (j / 6) * Math.PI * 2 + motionClock * 1.9;
-          const r = 0.20 * (1 - ((motionClock * 1.1 + j / 6) % 1));
-          setIon(cellPool.na.mesh, naCount++, nc.x, nc.y + Math.cos(ang) * r, nc.z + Math.sin(ang) * r, 0.85 * prox);
-        }
-      });
+      if (tState.firesSpike) {
+        nodeCenters.forEach((nc, idx) => {
+          if (tState.demyelBlocked && idx > 0) return;
+          const nu = nodeWaveU[idx] ?? 0.55;
+          const prox = 0.25 + 0.95 * Math.exp(-((tState.waveU - nu) ** 2) / 0.005);
+          for (let j = 0; j < 6; j++) {
+            if (naCount >= cellPool.na.count) break;
+            const ang = (j / 6) * Math.PI * 2 + motionClock * 1.9;
+            const r = 0.20 * (1 - ((motionClock * 1.1 + j / 6) % 1));
+            setIon(cellPool.na.mesh, naCount++, nc.x, nc.y + Math.cos(ang) * r, nc.z + Math.sin(ang) * r, 0.85 * prox);
+          }
+        });
+      }
 
-      // Autonomic C-fiber sequential en passant varicosity neurotransmitter clouds onto smooth muscle!
-      if (varSites.length) {
+      if (varSites.length && tState.firesSpike && activeDrug !== 'botulinum') {
         for (let vi = 0; vi < varSites.length; vi++) {
           const site = varSites[vi];
           const vu = varU[vi] ?? 0.7;
@@ -1294,9 +1450,10 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
         for (let i = 0; i < activePulses; i++) {
           const frac = ((motionClock * 0.78 + i / activePulses) % 1) * maxFrac;
           const p = samplePath(axonPath, frac);
+          const qTan = samplePathQuat(axonPath, frac);
           const uAx = 0.30 + frac * 0.60;
           const nearActive = Math.exp(-((uAx - waveUniforms.uWaveU.value) ** 2) / 0.0055);
-          setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.015, 0.42 + 1.05 * nearActive);
+          setIon(cellPool.pulse.mesh, pulseCount++, p.x, p.y, p.z + 0.015, 0.42 + 1.05 * nearActive, qTan);
         }
         if (isBlocked && (labState ? labState.waveBlocked : state.local > 0.20)) {
           for (let i = 0; i < 14; i++) {
@@ -1363,12 +1520,29 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       mPool.adp.mesh.visible = true;
       mPool.pi.mesh.visible = true;
 
-      // Live transmembrane voltage polarity halo: shifts smoothly from resting (-70mV blue-ICF) -> depolarized (+30mV gold-ICF)!
+      // Live organic transmembrane Debye electrostatic charge layer + inner/outer leaflet voltage tinting!
       const depolFrac = Math.max(0, Math.min(1, (state.vm + 75) / 105));
-      icfGlowMat.color.setHex(0x4580ff).lerp(memGoldCol, depolFrac);
-      icfGlowMat.opacity = 0.09 + 0.14 * Math.abs(depolFrac - 0.5) * 2.0;
-      ecfGlowMat.color.setHex(0xffb84d).lerp(memBlueCol, depolFrac);
-      ecfGlowMat.opacity = 0.07 + 0.10 * Math.abs(depolFrac - 0.5) * 2.0;
+      icfGlowMat.color.setHex(0x4e8cff).lerp(memGoldCol, depolFrac);
+      icfGlowMat.opacity = 0.28 + 0.32 * Math.abs(depolFrac - 0.5) * 2.0;
+      ecfGlowMat.color.setHex(0xffc052).lerp(memBlueCol, depolFrac);
+      ecfGlowMat.opacity = 0.24 + 0.28 * Math.abs(depolFrac - 0.5) * 2.0;
+      const memBilayer = fluidBilayers.get('membrane')?.[0];
+      if (memBilayer?.icfHeadMat) {
+        memBilayer.icfHeadMat.emissive.copy(icfGlowMat.color);
+        memBilayer.icfHeadMat.emissiveIntensity = 0.05 + 0.14 * Math.abs(depolFrac - 0.5) * 2.0;
+        memBilayer.ecfHeadMat.emissive.copy(ecfGlowMat.color);
+        memBilayer.ecfHeadMat.emissiveIntensity = 0.04 + 0.10 * Math.abs(depolFrac - 0.5) * 2.0;
+      }
+      for (let i = 0; i < 36; i++) {
+        const dx = -1.38 + (i / 35) * 2.76;
+        const dz = -0.34 + ((i * 0.43) % 0.62);
+        const bob = 0.018 * Math.sin(ambientClock * 2.2 + i * 0.9);
+        const sc = 0.72 + 0.35 * Math.sin(ambientClock * 3.0 + i);
+        setIon(icfDebye, i, dx, -0.315 + bob, dz, sc);
+        setIon(ecfDebye, i, dx, 0.325 - bob, dz, sc);
+      }
+      icfDebye.instanceMatrix.needsUpdate = true;
+      ecfDebye.instanceMatrix.needsUpdate = true;
 
       // Clean Post-Albers E1 <-> E2 Na+/K+ ATPase morph (NO sideways Z-rotation clipping! Stalls under Ouabain!)
       const pumpActive = activeDrug !== 'ouabain';
@@ -1547,6 +1721,35 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       for (let i = 0; i < 3; i++) {
         const rec = meshes.get(`Ligand_gated_receptor_${i}`);
         if (rec?.morphTargetInfluences) rec.morphTargetInfluences[0] = state.receptorOpen;
+      }
+
+      // Living organelle motion: Reserve synaptic vesicles gently bob & translocate downward during replenishment!
+      const resVes = meshes.get('Reserve_synaptic_vesicles');
+      const resBase = basePositions.get('synapse')?.get('Reserve_synaptic_vesicles');
+      if (resVes && resBase && explodeAmount < 0.01) {
+        const replenishDip = state.vesicleFusion * 0.055;
+        resVes.position.set(
+          resBase.x + 0.008 * Math.sin(ambientClock * 1.4),
+          resBase.y - replenishDip + 0.010 * Math.cos(ambientClock * 2.1),
+          resBase.z
+        );
+      }
+
+      // Perisynaptic Astrocytic_process subtle cyan EAAT clearance shimmer when clearing neurotransmitter!
+      const astroMesh = meshes.get('Astrocytic_process');
+      if (astroMesh && !selectedPart && !quizTarget) {
+        const eaatActive = !labState && state.stageIdx === 7 && state.local > 0.48 && activeDrug !== 'achei'
+          ? Math.sin(((state.local - 0.48) / 0.52) * Math.PI) * 0.38
+          : 0.0;
+        for (const mat of [].concat(astroMesh.material)) {
+          if (eaatActive > 0.02) {
+            mat.emissive.set('#4de8ff');
+            mat.emissiveIntensity = eaatActive;
+          } else {
+            mat.emissive.copy(mat.userData.baseEmissive);
+            mat.emissiveIntensity = mat.userData.baseEmissiveIntensity;
+          }
+        }
       }
 
       // Postsynaptic membrane EPSP / IPSP glow pulsing down the spine when receptors open!
@@ -1934,6 +2137,27 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     pickRay.setFromCamera(scratchNdc, camera);
     const hit = pickRay.intersectObjects([...meshes.values()].filter(m => m.visible), false)[0];
     if (blindTypeMode) return;
+    if (stimulateMode && hit) {
+      // Direct-on-3D Click-to-Stimulate! Spawn visual ripple ring & fire biophysical callback!
+      stimRing.position.copy(hit.point).addScaledVector(camera.position.clone().sub(hit.point).normalize(), 0.04);
+      stimRing.lookAt(camera.position);
+      stimRing.visible = true;
+      stimRippleAge = 0.0;
+      stimRingMat.color.set(hit.object.name === 'Parallel_fibers' || hit.object.name === 'Anaxonic_neurites' ? 0x5cebd0 : 0xffe066);
+      if (activeNeuronType === 'anaxonic') {
+        const bps = scaleExtras.get(activeKey())?.branchPaths || [];
+        let bestB = 0, bestD = Infinity;
+        bps.forEach((bp, bi) => {
+          for (const pt of bp) {
+            const d2 = pt.distanceToSquared(hit.point);
+            if (d2 < bestD) { bestD = d2; bestB = bi; }
+          }
+        });
+        activeStimBranch = bestB;
+      }
+      callbacks.onStimulateHit?.(hit.object.name, hit.point.clone());
+      return;
+    }
     if (quizTarget) {
       if (hit && STUDIO_PARTS[hit.object.name]) callbacks.onQuizPick?.(hit.object.name);
       return;
@@ -1975,6 +2199,17 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
     lastLoopMs = nowMs;
     ambientClock += dtSec;
     if (isPlaying) simTime += dtSec * playSpeed;
+    // Animate expanding 3D Click-to-Stimulate ripple ring
+    if (stimRing.visible && dtSec > 0) {
+      stimRippleAge += dtSec;
+      const p = stimRippleAge / 0.55;
+      if (p >= 1.0) {
+        stimRing.visible = false;
+      } else {
+        stimRing.scale.setScalar(1.0 + p * 4.5);
+        stimRingMat.opacity = (1.0 - p) * 0.88;
+      }
+    }
     // Frame-rate-independent exponential camera damping!
     if (cameraMoving && !userMoved && dtSec > 0) {
       const k = 1 - Math.exp(-7.5 * dtSec);
@@ -2091,6 +2326,15 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
       explodeAmount = Math.max(0, Math.min(1, Number(val) || 0));
       applyExplode(activeKey());
     },
+    setSliceDepth(val) {
+      sliceDepth = Math.max(0, Math.min(1, Number(val)));
+      // 1.0 = unclipped (z = +10); 0.0 = slices back to z = -0.85!
+      slicePlane.constant = sliceDepth >= 0.99 ? 10.0 : (-0.85 + sliceDepth * 1.95);
+    },
+    setStimulateMode(enabled) {
+      stimulateMode = Boolean(enabled);
+      canvas.style.cursor = stimulateMode ? 'crosshair' : 'grab';
+    },
     setQuizTarget(partName) {
       quizTarget = partName || null;
       if (quizTarget) {
@@ -2163,8 +2407,8 @@ export function mountNeuronStudioScene(viewport, callbacks = {}) {
           if (item?.mat) item.mat.dispose();
         }
       }
-      icfPlate.geometry.dispose(); icfGlowMat.dispose();
-      ecfPlate.geometry.dispose(); ecfGlowMat.dispose();
+      debyeGeom.dispose(); icfGlowMat.dispose(); ecfGlowMat.dispose();
+      stimRingGeom.dispose(); stimRingMat.dispose();
       drugMat.dispose();
       for (const p of drugPlugs) p.geometry.dispose();
       renderer.dispose();

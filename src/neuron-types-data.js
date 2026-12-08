@@ -156,8 +156,30 @@ export const NEURON_TYPE_PARTS = {
     role: 'structure',
     section: '15.1',
     detail: 'Fusiform smooth muscle cells receiving diffuse autonomic transmitter from passing axonal varicosities rather than a discrete motor end-plate.'
+  },
+  Cytoplasm_gel: {
+    title: 'Cytoplasm (cytosol gel)',
+    role: 'organelle',
+    section: '12.2',
+    detail: 'Aqueous potassium-rich intracellular matrix suspending Nissl rough ER, mitochondria, Golgi cisternae, and cytoskeletal tracks.'
+  },
+  Neighboring_CNS_axon: {
+    title: 'Neighboring CNS axon (shared oligodendrocyte)',
+    role: 'structure',
+    section: '12.2',
+    detail: 'Separate adjacent CNS axon insulated by another cytoplasmic arm of the same oligodendrocyte—demonstrating multi-axon CNS myelination.'
   }
 };
+
+export const CONDUCTION_RACE_SPECS = [
+  { id: 'multipolar', label: 'α-Motor (Aα Myelinated)', speedMs: 100, color: '#ffc85c', note: '100 m/s · Thick myelin, 15 µm' },
+  { id: 'pseudounipolar', label: 'DRG Touch (Aβ Myelinated)', speedMs: 60, color: '#f5b864', note: '60 m/s · T-junction bypass' },
+  { id: 'pyramidal', label: 'Pyramidal (CNS Oligo)', speedMs: 55, color: '#f0a65c', note: '55 m/s · Corticospinal tract' },
+  { id: 'purkinje', label: 'Purkinje (CNS Myelinated)', speedMs: 30, color: '#a8b8ff', note: '30 m/s · Cerebellar output' },
+  { id: 'interneuron', label: 'Basket Interneuron (Unmyel.)', speedMs: 2.0, color: '#7fa4ff', note: '2.0 m/s · Continuous local' },
+  { id: 'autonomic', label: 'Autonomic C-Fiber (Remak)', speedMs: 0.8, color: '#ff9066', note: '0.8 m/s · Unmyelinated C-fiber' },
+  { id: 'bipolar', label: 'Retinal Bipolar (Graded)', speedMs: 0, graded: true, color: '#4de3d2', note: 'Electrotonic · Analog (no AP)' }
+];
 
 export const NEURON_TYPES = [
   {
@@ -377,7 +399,8 @@ export function getNeuronType(id) {
 }
 
 // Smooth biophysical electrophysiology sampler for the 7 specialized neuron types
-export function sampleNeuronTypeElectrophysiology(typeId, rawU, subModeIdx = 0) {
+// Now supports universal pharmacology (TTX, TEA, Ouabain, Botulinum) + demyelination/myelinPeel + condition!
+export function sampleNeuronTypeElectrophysiology(typeId, rawU, subModeIdx = 0, opts = {}) {
   const u = clamp01(rawU);
   const type = getNeuronType(typeId);
   const stages = type.stages || [];
@@ -392,7 +415,18 @@ export function sampleNeuronTypeElectrophysiology(typeId, rawU, subModeIdx = 0) 
   const sub = type.subModes?.[subModeIdx] || null;
   const shaderMode = sub?.shaderMode || type.shaderMode;
 
-  let vm = -70.0;
+  const drug = typeof opts === 'string' ? opts : (opts?.drug || 'none');
+  const condition = opts?.condition || 'normal';
+  const myelinPeel = typeof opts?.myelinPeel === 'number' ? opts.myelinPeel : (condition === 'demyelinated' ? 1.0 : 0.0);
+  const isMyelinatedType = typeId === 'pseudounipolar' || typeId === 'pyramidal' || typeId === 'purkinje';
+  const demyelBlocked = isMyelinatedType && (condition === 'demyelinated' || myelinPeel >= 0.72);
+  const restOffset = drug === 'ouabain' ? 11.5 : 0.0;
+  const teaMode = drug === 'tea';
+  const isGradedMode = shaderMode === 'graded_decay';
+  const ttxBlocked = drug === 'ttx' && !isGradedMode;
+  const subBlocked = (condition === 'subthreshold' || condition === 'inhibitory') && !isGradedMode;
+
+  let vm = -70.0 + restOffset;
   let gNa = 0.02;
   let gK = 0.14;
   let gCa = 0.0;
@@ -401,90 +435,128 @@ export function sampleNeuronTypeElectrophysiology(typeId, rawU, subModeIdx = 0) 
   let waveStrength = 0.0;
   let hyperU = -1.0;
   let hyperStrength = 0.0;
+  let leakU = typeId === 'pseudounipolar' ? 0.39 : typeId === 'pyramidal' ? 0.50 : 0.58;
+  let leakStrength = 0.0;
   let tagGlow = 0.0;
-  let isGraded = false;
+  let isGraded = isGradedMode;
+  let firesSpike = !isGradedMode && !ttxBlocked && !subBlocked;
+  let pacinianCompress = 0.0;
+  let muscleContract = 0.0;
+  let drugEffectNote = '';
 
-  if (shaderMode === 'graded_decay') {
-    // Purely graded analog electrotonic potential (Retinal Bipolar or Anaxonic Amacrine) — ZERO action potential!
-    isGraded = true;
+  if (drug === 'ttx' && isGradedMode) {
+    drugEffectNote = 'TTX spares this neuron: graded electrotonic potentials do not require voltage-gated Nav channels!';
+  } else if (ttxBlocked) {
+    drugEffectNote = 'TTX plugs Nav selectivity filters: initial receptor/dendritic graded depolarization still forms, but all-or-none action potentials are abolished.';
+  } else if (demyelBlocked) {
+    drugEffectNote = 'Internode demyelination strips compact myelin, causing radial current leak and conduction block before distal nodes.';
+  } else if (!isMyelinatedType && (condition === 'demyelinated' || myelinPeel >= 0.5)) {
+    drugEffectNote = 'Demyelination has no effect here: this neuron type is naturally unmyelinated.';
+  } else if (teaMode && !isGradedMode) {
+    drugEffectNote = 'TEA blocks delayed-rectifier Kv channels, broadening spike repolarization and abolishing the afterhyperpolarization wake.';
+  } else if (drug === 'ouabain') {
+    drugEffectNote = 'Ouabain stalls Na⁺/K⁺ ATPase pumps, shifting resting membrane potential depolarized (+11.5 mV).';
+  } else if (drug === 'botulinum') {
+    drugEffectNote = 'Botulinum cleaves terminal SNAREs: electrical conduction reaches the terminal, but vesicular release & effector response are silenced.';
+  }
+
+  if (isGradedMode) {
+    // Purely graded analog electrotonic potential (Retinal Bipolar or Anaxonic Amacrine) — SPARED by TTX!
     const isBipolar = typeId === 'bipolar';
-    const baseRest = isBipolar ? -52.0 : -62.0;
-    const peakAmp = isBipolar ? 22.0 : 14.0;
+    const baseRest = (isBipolar ? -52.0 : -62.0) + restOffset;
+    const inhibSign = condition === 'inhibitory' ? -0.65 : (condition === 'subthreshold' ? 0.45 : 1.0);
+    const peakAmp = (isBipolar ? 22.0 : 14.0) * inhibSign;
     const env = Math.sin(Math.PI * clamp01((u - 0.04) / 0.90)) ** 1.2;
     vm = baseRest + peakAmp * env;
-    gNa = 0.08 + 0.36 * env;
+    gNa = inhibSign > 0 ? (0.08 + 0.36 * env * inhibSign) : 0.02;
     gK = 0.22 + 0.16 * env;
-    gCa = isBipolar ? 0.55 * gauss(u, 0.86, 0.12) : 0.45 * gauss(u, 0.80, 0.14);
+    gCa = (drug === 'botulinum' || inhibSign < 0) ? 0.0 : (isBipolar ? 0.55 * gauss(u, 0.86, 0.12) : 0.45 * gauss(u, 0.80, 0.14));
     waveU = 0.04 + 0.90 * u;
     waveWidth = 0.18;
-    // Exponential attenuation along the neurite/cable!
-    waveStrength = (1.15 * Math.exp(-u * (isBipolar ? 0.45 : 1.05))) * (0.35 + 0.65 * env);
+    waveStrength = (1.15 * Math.exp(-u * (isBipolar ? 0.45 : 1.05))) * (0.35 + 0.65 * env) * Math.abs(inhibSign);
+  } else if (ttxBlocked || subBlocked) {
+    // Local graded receptor / dendritic potential ONLY — stalls before axonal propagation!
+    const isInhib = condition === 'inhibitory';
+    const amp = isInhib ? -6.5 : (ttxBlocked ? 13.5 : 8.5);
+    vm = -70.0 + restOffset + amp * gauss(u, 0.20, 0.09);
+    gNa = 0.02;
+    gK = 0.14;
+    gCa = 0.0;
+    waveU = Math.min(0.24, 0.02 + 0.30 * u);
+    waveWidth = 0.10;
+    waveStrength = 0.65 * gauss(u, 0.20, 0.12);
+    if (typeId === 'pseudounipolar') pacinianCompress = clamp01(gauss(u, 0.14, 0.08));
   } else if (typeId === 'pseudounipolar') {
-    // Generator potential -> distal trigger zone AP -> T-junction bypass -> central terminals
+    pacinianCompress = clamp01(gauss(u, 0.14, 0.08));
     const gen = 16.0 * gauss(u, 0.18, 0.08);
-    const sp1 = 102.0 * gauss(u, 0.36, 0.032) - 10.0 * gauss(u, 0.43, 0.035);
-    const sp2 = 98.0 * gauss(u, 0.62, 0.030) - 9.0 * gauss(u, 0.69, 0.032);
-    const sp3 = 95.0 * gauss(u, 0.86, 0.032) - 8.0 * gauss(u, 0.93, 0.035);
-    vm = -70.0 + gen + sp1 + sp2 + sp3;
-    gNa = clamp01(0.02 + 0.96 * Math.max(gauss(u, 0.35, 0.024), gauss(u, 0.61, 0.024), gauss(u, 0.85, 0.024)));
-    gK = clamp01(0.14 + 0.82 * Math.max(gauss(u, 0.41, 0.030), gauss(u, 0.67, 0.030), gauss(u, 0.91, 0.032)));
-    gCa = clamp01(0.85 * gauss(u, 0.92, 0.06));
-    waveU = 0.02 + 0.96 * u;
+    const sp1 = 102.0 * gauss(u, 0.36, teaMode ? 0.048 : 0.032) - (teaMode ? 0 : 10.0 * gauss(u, 0.43, 0.035));
+    const sp2 = demyelBlocked ? 10.0 * gauss(u, 0.52, 0.030) : (98.0 * gauss(u, 0.62, teaMode ? 0.045 : 0.030) - (teaMode ? 0 : 9.0 * gauss(u, 0.69, 0.032)));
+    const sp3 = demyelBlocked ? 0.0 : (95.0 * gauss(u, 0.86, teaMode ? 0.045 : 0.032) - (teaMode ? 0 : 8.0 * gauss(u, 0.93, 0.035)));
+    vm = -70.0 + restOffset + gen + sp1 + sp2 + sp3;
+    gNa = clamp01(0.02 + 0.96 * Math.max(gauss(u, 0.35, 0.024), demyelBlocked ? 0 : gauss(u, 0.61, 0.024), demyelBlocked ? 0 : gauss(u, 0.85, 0.024)));
+    gK = clamp01(0.14 + (teaMode ? 0.15 : 0.82) * Math.max(gauss(u, 0.41, 0.030), demyelBlocked ? 0.25 * gauss(u, 0.50, 0.035) : gauss(u, 0.67, 0.030), demyelBlocked ? 0 : gauss(u, 0.91, 0.032)));
+    gCa = (demyelBlocked || drug === 'botulinum') ? 0.0 : clamp01(0.85 * gauss(u, 0.92, 0.06));
+    const maxU = demyelBlocked ? 0.46 : 0.98;
+    waveU = Math.min(maxU, 0.02 + 0.96 * u);
     waveWidth = u < 0.24 ? 0.10 : 0.056;
-    waveStrength = u < 0.24 ? 0.78 : 1.38;
+    waveStrength = u < 0.24 ? 0.78 : (demyelBlocked && u > 0.46 ? Math.max(0.15, 1.30 - (u - 0.46) * 2.6) : 1.38);
     hyperU = waveU - 0.10;
-    hyperStrength = u > 0.26 ? 0.66 : 0.0;
+    hyperStrength = (u > 0.26 && !teaMode) ? 0.66 : 0.0;
+    leakStrength = (demyelBlocked && u > 0.36) ? 1.15 : 0.0;
   } else if (typeId === 'purkinje' && shaderMode === 'complex_spike') {
-    // Iconic Purkinje Climbing-Fiber Complex Spike: primary spike + rapid dendritic Ca2+ spikelet train!
     const pre = 8.0 * gauss(u, 0.14, 0.07);
-    const lead = 104.0 * gauss(u, 0.36, 0.026);
+    const lead = 104.0 * gauss(u, 0.36, teaMode ? 0.040 : 0.026);
     const s1 = 58.0 * gauss(u, 0.43, 0.020);
     const s2 = 46.0 * gauss(u, 0.49, 0.020);
     const s3 = 36.0 * gauss(u, 0.55, 0.022);
-    const out = 94.0 * gauss(u, 0.74, 0.034) - 11.0 * gauss(u, 0.84, 0.045);
-    vm = -68.0 + pre + lead + s1 + s2 + s3 + out;
-    gNa = clamp01(0.04 + 0.94 * Math.max(gauss(u, 0.35, 0.022), gauss(u, 0.73, 0.028)));
-    gCa = clamp01(0.96 * gauss(u, 0.46, 0.095) + 0.75 * gauss(u, 0.90, 0.06));
-    gK = clamp01(0.16 + 0.80 * Math.max(gauss(u, 0.58, 0.04), gauss(u, 0.82, 0.04)));
-    waveU = 0.04 + 0.94 * u;
+    const out = demyelBlocked ? 10.0 * gauss(u, 0.64, 0.03) : (94.0 * gauss(u, 0.74, teaMode ? 0.048 : 0.034) - (teaMode ? 0 : 11.0 * gauss(u, 0.84, 0.045)));
+    vm = -68.0 + restOffset + pre + lead + s1 + s2 + s3 + out;
+    gNa = clamp01(0.04 + 0.94 * Math.max(gauss(u, 0.35, 0.022), demyelBlocked ? 0 : gauss(u, 0.73, 0.028)));
+    gCa = clamp01(0.96 * gauss(u, 0.46, 0.095) + (demyelBlocked ? 0 : 0.75 * gauss(u, 0.90, 0.06)));
+    gK = clamp01(0.16 + (teaMode ? 0.16 : 0.80) * Math.max(gauss(u, 0.58, 0.04), demyelBlocked ? 0 : gauss(u, 0.82, 0.04)));
+    waveU = Math.min(demyelBlocked ? 0.62 : 0.98, 0.04 + 0.94 * u);
     waveWidth = 0.070;
-    waveStrength = 1.25;
+    waveStrength = demyelBlocked && u > 0.62 ? 0.25 : 1.25;
     hyperU = waveU - 0.11;
-    hyperStrength = u > 0.40 ? 0.62 : 0.0;
-    tagGlow = clamp01(1.35 * gauss(u, 0.44, 0.12)); // Whole-arbor Ca2+ Complex Spike flash!
+    hyperStrength = (u > 0.40 && !teaMode) ? 0.62 : 0.0;
+    leakStrength = (demyelBlocked && u > 0.54) ? 1.15 : 0.0;
+    tagGlow = clamp01(1.35 * gauss(u, 0.44, 0.12));
   } else if (typeId === 'pyramidal') {
-    // Apical Ca2+ plateau -> basal AIS spike -> CNS oligodendrocyte saltatory leap
     const plateau = 20.0 * gauss(u, 0.16, 0.09);
-    const ais = 102.0 * gauss(u, 0.42, 0.032) - 10.0 * gauss(u, 0.50, 0.036);
-    const node = 98.0 * gauss(u, 0.69, 0.032) - 9.0 * gauss(u, 0.77, 0.036);
-    const term = 90.0 * gauss(u, 0.90, 0.034);
-    vm = -70.0 + plateau + ais + node + term;
-    gNa = clamp01(0.02 + 0.96 * Math.max(gauss(u, 0.41, 0.026), gauss(u, 0.68, 0.026), gauss(u, 0.89, 0.028)));
-    gK = clamp01(0.14 + 0.82 * Math.max(gauss(u, 0.48, 0.032), gauss(u, 0.75, 0.032)));
-    gCa = clamp01(0.75 * gauss(u, 0.16, 0.09) + 0.82 * gauss(u, 0.93, 0.05));
-    waveU = 0.04 + 0.94 * u;
+    const ais = 102.0 * gauss(u, 0.42, teaMode ? 0.046 : 0.032) - (teaMode ? 0 : 10.0 * gauss(u, 0.50, 0.036));
+    const node = demyelBlocked ? 10.0 * gauss(u, 0.58, 0.03) : (98.0 * gauss(u, 0.69, teaMode ? 0.046 : 0.032) - (teaMode ? 0 : 9.0 * gauss(u, 0.77, 0.036)));
+    const term = demyelBlocked ? 0.0 : 90.0 * gauss(u, 0.90, 0.034);
+    vm = -70.0 + restOffset + plateau + ais + node + term;
+    gNa = clamp01(0.02 + 0.96 * Math.max(gauss(u, 0.41, 0.026), demyelBlocked ? 0 : gauss(u, 0.68, 0.026), demyelBlocked ? 0 : gauss(u, 0.89, 0.028)));
+    gK = clamp01(0.14 + (teaMode ? 0.16 : 0.82) * Math.max(gauss(u, 0.48, 0.032), demyelBlocked ? 0 : gauss(u, 0.75, 0.032)));
+    gCa = clamp01(0.75 * gauss(u, 0.16, 0.09) + (demyelBlocked ? 0 : 0.82 * gauss(u, 0.93, 0.05)));
+    waveU = Math.min(demyelBlocked ? 0.56 : 0.98, 0.04 + 0.94 * u);
     waveWidth = 0.060;
-    waveStrength = 1.32;
+    waveStrength = demyelBlocked && u > 0.56 ? 0.25 : 1.32;
     hyperU = waveU - 0.10;
-    hyperStrength = u > 0.34 ? 0.64 : 0.0;
-    tagGlow = clamp01(1.10 * gauss(u, 0.16, 0.10)); // Apical Ca2+ plateau glow!
+    hyperStrength = (u > 0.34 && !teaMode) ? 0.64 : 0.0;
+    leakStrength = (demyelBlocked && u > 0.48) ? 1.15 : 0.0;
+    tagGlow = clamp01(1.10 * gauss(u, 0.16, 0.10));
   } else {
     // Continuous unmyelinated conduction (Interneuron, Autonomic C-fiber, Olfactory Bipolar, or Purkinje Simple Spikes)
     const epsp = 15.0 * gauss(u, 0.15, 0.075);
-    const spA = 96.0 * gauss(u, 0.36, 0.038) - 10.0 * gauss(u, 0.45, 0.042);
-    const spB = 96.0 * gauss(u, 0.64, 0.038) - 10.0 * gauss(u, 0.73, 0.042);
-    const spC = 92.0 * gauss(u, 0.88, 0.038);
-    vm = -70.0 + epsp + spA + spB + spC;
+    const spA = 96.0 * gauss(u, 0.36, teaMode ? 0.052 : 0.038) - (teaMode ? 0 : 10.0 * gauss(u, 0.45, 0.042));
+    const spB = 96.0 * gauss(u, 0.64, teaMode ? 0.052 : 0.038) - (teaMode ? 0 : 10.0 * gauss(u, 0.73, 0.042));
+    const spC = 92.0 * gauss(u, 0.88, teaMode ? 0.052 : 0.038);
+    vm = -70.0 + restOffset + epsp + spA + spB + spC;
     gNa = clamp01(0.02 + 0.95 * Math.max(gauss(u, 0.35, 0.030), gauss(u, 0.63, 0.030), gauss(u, 0.87, 0.030)));
-    gK = clamp01(0.14 + 0.82 * Math.max(gauss(u, 0.43, 0.035), gauss(u, 0.71, 0.035), gauss(u, 0.94, 0.035)));
-    gCa = clamp01(typeId === 'autonomic'
+    gK = clamp01(0.14 + (teaMode ? 0.16 : 0.82) * Math.max(gauss(u, 0.43, 0.035), gauss(u, 0.71, 0.035), gauss(u, 0.94, 0.035)));
+    gCa = drug === 'botulinum' ? 0.0 : clamp01(typeId === 'autonomic'
       ? 0.85 * Math.max(gauss(u, 0.66, 0.05), gauss(u, 0.76, 0.05), gauss(u, 0.86, 0.05), gauss(u, 0.94, 0.05))
       : 0.84 * gauss(u, 0.91, 0.055));
     waveU = 0.04 + 0.94 * u;
     waveWidth = 0.054;
     waveStrength = u < 0.20 ? 0.78 : 1.36;
     hyperU = waveU - 0.095;
-    hyperStrength = u > 0.24 ? 0.72 : 0.0;
+    hyperStrength = (u > 0.24 && !teaMode) ? 0.72 : 0.0;
+    if (typeId === 'autonomic' && drug !== 'botulinum' && drug !== 'cnqx') {
+      muscleContract = clamp01(Math.max(0, (u - 0.64) / 0.28) * (1.0 - Math.max(0, (u - 0.94) / 0.06) * 0.45));
+    }
   }
 
   return {
@@ -498,9 +570,19 @@ export function sampleNeuronTypeElectrophysiology(typeId, rawU, subModeIdx = 0) 
     waveStrength,
     hyperU,
     hyperStrength,
+    leakU,
+    leakStrength,
     tagGlow,
     shaderMode,
     isGraded,
+    firesSpike,
+    demyelBlocked,
+    ttxBlocked,
+    pacinianCompress,
+    muscleContract,
+    drug,
+    condition,
+    drugEffectNote,
     probeSite: stage.probeSite,
     stageIdx,
     stage

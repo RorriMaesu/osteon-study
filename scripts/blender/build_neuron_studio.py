@@ -42,6 +42,9 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from neuron_pbr_lib import bm_add_cryoem_metaball, hex_to_srgb as _lib_hex_to_srgb, lerp_hex_srgb as _lib_lerp_hex_srgb
+
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 if not ARGS:
     raise ValueError("Provide output directory after --")
@@ -145,35 +148,41 @@ def _height_to_normal_rgba(height, bump_strength=1.0):
     return rgba
 
 
-def ensure_pbr_texture_pack(kind, rough_min=0.28, rough_max=0.46):
+def ensure_pbr_texture_pack(kind, rough_min=0.26, rough_max=0.46):
+    if kind == "cytosol":
+        kind = "membrane"
     if kind in _TEX_CACHE:
         return _TEX_CACHE[kind]
 
-    res = 256
+    res = 320
     if kind == "membrane":
-        h_fbm = _tileable_fbm(res, 4, octaves=3, seed=1.1)
-        h_cell = _tileable_worley(res, cells=22, seed=2.3)
-        height = np.clip(0.68 * h_fbm + 0.32 * h_cell, 0.0, 1.0)
-        bump = 0.34
+        h_fbm = _tileable_fbm(res, 5, octaves=4, seed=1.1)
+        h_cell = _tileable_worley(res, cells=38, seed=2.3)
+        h_fine = _tileable_fbm(res, 18, octaves=2, seed=2.9)
+        height = np.clip(0.52 * h_fbm + 0.34 * h_cell + 0.14 * h_fine, 0.0, 1.0)
+        bump = 0.56
     elif kind == "lipid_tail":
-        height = _tileable_fbm(res, 3, octaves=3, seed=9.1, aniso_x=0.8, aniso_y=2.0)
-        bump = 0.22
+        height = _tileable_fbm(res, 4, octaves=3, seed=9.1, aniso_x=0.8, aniso_y=2.2)
+        bump = 0.34
     elif kind == "myelin":
-        # Smooth pearlescent longitudinal lamellar texture (NO repetitive zebra stripes!)
-        h1 = _tileable_fbm(res, 3, octaves=3, seed=3.4, aniso_x=0.7, aniso_y=2.4)
-        h2 = _tileable_fbm(res, 7, octaves=2, seed=4.9, aniso_x=1.0, aniso_y=1.6)
-        height = np.clip(0.76 * h1 + 0.24 * h2, 0.0, 1.0)
-        bump = 0.28
+        h1 = _tileable_fbm(res, 4, octaves=4, seed=3.4, aniso_x=0.65, aniso_y=2.8)
+        h2 = _tileable_fbm(res, 10, octaves=3, seed=4.9, aniso_x=1.0, aniso_y=1.8)
+        h3 = _tileable_worley(res, cells=24, seed=5.7)
+        height = np.clip(0.66 * h1 + 0.24 * h2 + 0.10 * h3, 0.0, 1.0)
+        bump = 0.44
     elif kind == "organelle":
-        h1 = _tileable_fbm(res, 5, octaves=3, seed=5.2)
-        h_cell = _tileable_worley(res, cells=30, seed=6.7)
-        height = np.clip(0.55 * h1 + 0.45 * h_cell, 0.0, 1.0)
-        bump = 0.50
+        h1 = _tileable_fbm(res, 6, octaves=4, seed=5.2)
+        h_cell = _tileable_worley(res, cells=54, seed=6.7)
+        height = np.clip(0.46 * h1 + 0.54 * h_cell, 0.0, 1.0)
+        bump = 0.72
+    elif kind == "cytosol":
+        height = np.clip(0.80 * _tileable_fbm(res, 3, octaves=3, seed=12.1) + 0.20 * _tileable_worley(res, cells=14, seed=13.3), 0.0, 1.0)
+        bump = 0.22
     else:  # "protein" — fine globular cryo-EM solvent-excluded polypeptide relief
-        h1 = _tileable_fbm(res, 6, octaves=3, seed=7.8)
-        h_cell = _tileable_worley(res, cells=42, seed=11.3)
-        height = np.clip(0.52 * h1 + 0.48 * h_cell, 0.0, 1.0)
-        bump = 0.48
+        h1 = _tileable_fbm(res, 7, octaves=4, seed=7.8)
+        h_cell = _tileable_worley(res, cells=64, seed=11.3)
+        height = np.clip(0.44 * h1 + 0.56 * h_cell, 0.0, 1.0)
+        bump = 0.70
 
     norm_rgba = _height_to_normal_rgba(height, bump_strength=bump)
     norm_img = bpy.data.images.new(f"tex_{kind}_norm", res, res, alpha=False)
@@ -181,7 +190,7 @@ def ensure_pbr_texture_pack(kind, rough_min=0.28, rough_max=0.46):
     norm_img.pixels.foreach_set(norm_rgba.ravel())
     norm_img.pack()
 
-    rough_vals = rough_min + (rough_max - rough_min) * (1.0 - 0.62 * height)
+    rough_vals = rough_min + (rough_max - rough_min) * (1.0 - 0.68 * height)
     rough_rgba = np.empty((res, res, 4), dtype=np.float32)
     rough_rgba[:, :, 0] = rough_vals
     rough_rgba[:, :, 1] = rough_vals
@@ -225,7 +234,7 @@ def make_material(name, hex_color, kind="membrane", rough_min=0.28, rough_max=0.
     t_norm = nt.nodes.new("ShaderNodeTexImage")
     t_norm.image = norm_img
     nm = nt.nodes.new("ShaderNodeNormalMap")
-    nm.inputs["Strength"].default_value = normal_strength
+    nm.inputs["Strength"].default_value = min(0.45, normal_strength * 1.65)
     nt.links.new(uv_node.outputs["UV"], t_norm.inputs["Vector"])
     nt.links.new(t_norm.outputs["Color"], nm.inputs["Color"])
     nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
@@ -861,8 +870,8 @@ def bm_add_cutaway_mitochondrion(bm, pos, rad, rot_euler):
                                 hex_tint="#f5a86c", profile_pts=8)
 
 
-def bm_add_helix_coil(bm, p0, p1, coil_r=0.024, wire_r=0.011, turns=3.2, steps=24,
-                      phase=0.0, rings=8, hex_tint=None, band_hex=None):
+def bm_add_helix_coil(bm, p0, p1, coil_r=0.024, wire_r=0.011, turns=3.2, steps=28,
+                      phase=0.0, rings=10, hex_tint=None, band_hex=None):
     v0, v1 = Vector(p0), Vector(p1)
     axis = (v1 - v0).normalized()
     ref = Vector((0, 0, 1)) if abs(axis.z) < 0.9 else Vector((1, 0, 0))
@@ -873,11 +882,18 @@ def bm_add_helix_coil(bm, p0, p1, coil_r=0.024, wire_r=0.011, turns=3.2, steps=2
         t = k / (steps - 1)
         a = phase + t * turns * 2.0 * math.pi
         pts.append(v0.lerp(v1, t) + (u * math.cos(a) + w * math.sin(a)) * coil_r)
-    bm_add_tube(bm, pts, wire_r, rings=rings, cap_start=True, cap_end=True, hex_tint=hex_tint)
     if band_hex:
-        for bf in (0.24, 0.44, 0.64, 0.80):
-            idx = min(steps - 1, int(bf * (steps - 1)))
-            bm_add_sphere(bm, pts[idx], wire_r * 1.45, segs=8, rings=6, hex_tint=band_hex)
+        def _band_col(t):
+            pulse = max(math.exp(-((t - bf) ** 2) / 0.0022) for bf in (0.22, 0.42, 0.62, 0.80))
+            return _lerp_hex_srgb(hex_tint or "#c4632b", band_hex, min(1.0, pulse * 1.15))
+
+        def _band_rad(t):
+            pulse = max(math.exp(-((t - bf) ** 2) / 0.0022) for bf in (0.22, 0.42, 0.62, 0.80))
+            return wire_r * (1.0 + 0.34 * pulse)
+
+        bm_add_tube(bm, pts, _band_rad, rings=rings, cap_start=True, cap_end=True, color_fn=_band_col)
+    else:
+        bm_add_tube(bm, pts, wire_r, rings=rings, cap_start=True, cap_end=True, hex_tint=hex_tint)
 
 
 def bm_add_ring_protein(bm, center, axis_vec, outer_r, inner_r, height, subunits=5, bulge=0.22, hex_tint=None, rings=8):
@@ -903,10 +919,11 @@ def bm_add_ring_protein(bm, center, axis_vec, outer_r, inner_r, height, subunits
 
 
 def bm_add_cryo_barrel_envelope(bm, center, height, outer_r, inner_r, arc=1.42 * math.pi,
-                                ang_center=-0.5 * math.pi, v_segs=14, u_segs=26,
+                                ang_center=-0.5 * math.pi, v_segs=18, u_segs=32,
                                 bulge_fn=None, inner_fn=None,
                                 hex_outer="#d9893d", hex_inner="#f5bc69", hex_cut="#f0a850"):
-    """Solid cryo-EM cutaway transmembrane molecular barrel (eliminates see-through spaghetti gaps!)."""
+    """High-resolution cryo-EM solvent-excluded cutaway barrel with 4-domain undulating molecular lobing
+    and beveled vertical cutaway lips (zero faceted clay cylinders!)."""
     c = Vector(center)
     uv_lay = _uv_layer(bm)
     col_lay = _col_layer(bm)
@@ -914,22 +931,32 @@ def bm_add_cryo_barrel_envelope(bm, center, height, outer_r, inner_r, arc=1.42 *
     ci = _srgb_rgba(hex_inner)
     cc = _srgb_rgba(hex_cut)
 
-    out_rows, in_rows = [], []
+    out_rows, in_rows, lip0_r, lip1_r = [], [], [], []
     for i in range(v_segs + 1):
         t = i / v_segs
         y = (t - 0.5) * height
-        # Softly rounded cryo-EM top & bottom rim chamfer (eliminates sharp 90-deg flat ends!)
-        end_round = 1.0 - 0.14 * (max(0.0, (0.08 - t) / 0.08) ** 2 + max(0.0, (t - 0.92) / 0.08) ** 2)
-        ro_base = outer_r * end_round * (bulge_fn(t) if bulge_fn else (1.0 + 0.14 * (abs(t - 0.5) * 2.0) ** 1.8))
-        ri_base = inner_r * (1.0 + 0.12 * (max(0.0, (0.08 - t) / 0.08) ** 2 + max(0.0, (t - 0.92) / 0.08) ** 2)) * (inner_fn(t) if inner_fn else (1.0 - 0.28 * math.exp(-((t - 0.72) ** 2) / 0.02)))
+        end_round = 1.0 - 0.18 * (max(0.0, (0.10 - t) / 0.10) ** 2 + max(0.0, (t - 0.90) / 0.10) ** 2)
+        ro_base = outer_r * end_round * (bulge_fn(t) if bulge_fn else (1.0 + 0.16 * (abs(t - 0.5) * 2.0) ** 1.7))
+        ri_base = inner_r * (1.0 + 0.14 * (max(0.0, (0.10 - t) / 0.10) ** 2 + max(0.0, (t - 0.90) / 0.10) ** 2)) * (inner_fn(t) if inner_fn else (1.0 - 0.28 * math.exp(-((t - 0.72) ** 2) / 0.02)))
         orow, irow = [], []
         for s in range(u_segs + 1):
             ang = ang_center - arc * 0.5 + arc * (s / u_segs)
-            # Subtle 4-fold cryo-EM domain lobing
-            lobe = 1.0 + 0.075 * math.cos(4.0 * ang) + 0.03 * math.sin(8.0 * ang + t * 3.0)
+            # Rich organic 4-domain cryo-EM alpha-helical contour + molecular micro-lobing
+            lobe = (
+                1.0
+                + 0.095 * math.cos(4.0 * ang)
+                + 0.042 * math.sin(8.0 * ang + t * 5.2)
+                + 0.028 * math.cos(12.0 * ang - t * 3.8)
+                + 0.032 * math.sin(t * math.pi * 3.0)
+            )
             ca, sa = math.cos(ang), math.sin(ang)
             orow.append(bm.verts.new(B(c + Vector((ro_base * lobe * ca, y, ro_base * lobe * sa)))))
-            irow.append(bm.verts.new(B(c + Vector((ri_base * ca, y, ri_base * sa)))))
+            irow.append(bm.verts.new(B(c + Vector((ri_base * (1.0 + 0.04 * math.cos(4.0 * ang)) * ca, y, ri_base * (1.0 + 0.04 * math.cos(4.0 * ang)) * sa)))))
+        a_lo = ang_center - arc * 0.5 - 0.035
+        a_hi = ang_center + arc * 0.5 + 0.035
+        rm = 0.5 * (ro_base + ri_base)
+        lip0_r.append(bm.verts.new(B(c + Vector((rm * math.cos(a_lo), y, rm * math.sin(a_lo))))))
+        lip1_r.append(bm.verts.new(B(c + Vector((rm * math.cos(a_hi), y, rm * math.sin(a_hi))))))
         out_rows.append(orow)
         in_rows.append(irow)
 
@@ -941,12 +968,15 @@ def bm_add_cryo_barrel_envelope(bm, center, height, outer_r, inner_r, arc=1.42 *
                          ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), co, col_lay)
             _new_uv_face(bm, uv_lay, (in_rows[i][s], in_rows[i + 1][s], in_rows[i + 1][s + 1], in_rows[i][s + 1]),
                          ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), ci, col_lay)
-        # Cutaway section faces on left & right edges
-        _new_uv_face(bm, uv_lay, (out_rows[i][0], out_rows[i + 1][0], in_rows[i + 1][0], in_rows[i][0]),
-                     ((0.0, v0), (0.0, v1), (0.25, v1), (0.25, v0)), cc, col_lay)
-        _new_uv_face(bm, uv_lay, (out_rows[i][-1], in_rows[i][-1], in_rows[i + 1][-1], out_rows[i + 1][-1]),
-                     ((0.0, v0), (0.25, v0), (0.25, v1), (0.0, v1)), cc, col_lay)
-    # Top and bottom rim caps
+        # Beveled organic cutaway walls (eliminates razor-sharp flat vertical edges!)
+        _new_uv_face(bm, uv_lay, (out_rows[i][0], out_rows[i + 1][0], lip0_r[i + 1], lip0_r[i]),
+                     ((0.0, v0), (0.0, v1), (0.12, v1), (0.12, v0)), cc, col_lay)
+        _new_uv_face(bm, uv_lay, (lip0_r[i], lip0_r[i + 1], in_rows[i + 1][0], in_rows[i][0]),
+                     ((0.12, v0), (0.12, v1), (0.25, v1), (0.25, v0)), cc, col_lay)
+        _new_uv_face(bm, uv_lay, (out_rows[i][-1], lip1_r[i], lip1_r[i + 1], out_rows[i + 1][-1]),
+                     ((0.0, v0), (0.12, v0), (0.12, v1), (0.0, v1)), cc, col_lay)
+        _new_uv_face(bm, uv_lay, (lip1_r[i], in_rows[i][-1], in_rows[i + 1][-1], lip1_r[i + 1]),
+                     ((0.12, v0), (0.25, v0), (0.25, v1), (0.12, v1)), cc, col_lay)
     for s in range(u_segs):
         _new_uv_face(bm, uv_lay, (out_rows[0][s], in_rows[0][s], in_rows[0][s + 1], out_rows[0][s + 1]),
                      ((s / u_segs, 0), (s / u_segs, 0.2), ((s + 1) / u_segs, 0.2), ((s + 1) / u_segs, 0)), cc, col_lay)
@@ -1219,26 +1249,36 @@ def build_neuron_cell():
     _new_uv_face(bm, uv_soma, (s_lip1[-1], s_in[-1][-1], i_lpole, m_lpole), ((0.12, 0.96), (0.24, 0.96), (0.24, 1), (0.12, 1)), c_soma_i, col_soma, 0.24, wav_soma)
 
     create_mesh_object("Cell_body_Soma", bm, mat_soma, "Cell body (Soma)", "#d98c78",
-                       amp=0.05, freq=5.5, seed=1.1, part_id="soma",
+                       amp=0.06, freq=6.0, seed=1.1, part_id="soma",
                        extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((-0.24, 0.48, 0.14)))]})
 
-    # 2. Nucleus (with chromatin strands + 32 NPCs) & Properly Lit Nucleolus
+    # Recessed translucent Cytoplasm_gel meniscus inside cutaway soma (eliminates hollow dark void!)
+    bm_gel = bmesh.new()
+    bm_add_cutaway_dome(bm_gel, soma_c + Vector((-0.02, 0.0, -0.04)), (0.52, 0.48, 0.44), thickness=0.014,
+                        cut_dir=(0.12, 0.04, 0.99), cut_dot=0.34, u_segs=28, v_segs=14,
+                        hex_outer="#dea68b", hex_inner="#dea68b", hex_rim="#ebbca4")
+    create_mesh_object("Cytoplasm_gel", bm_gel,
+                       make_material("MatSomaCytosol", "#e0aa8f", kind="cytosol", rough_min=0.12, rough_max=0.20, alpha=0.20, normal_strength=0.10),
+                       "Cytoplasm (cytosol gel)", "#e0aa8f", amp=0.02, freq=4.0, seed=1.6, snap_anchor=True, ao_strength=0.0,
+                       extras={"pin_anchor": [round(soma_c.x - 0.14, 4), round(soma_c.y - 0.18, 4), -0.14]})
+
+    # 2. Nucleus (with tapered wispy euchromatin ribbons + 32 NPCs) & Properly Lit Nucleolus
     mat_nuc = make_material("MatNucleus", "#9a7fd1", kind="organelle", rough_min=0.30, rough_max=0.46, normal_strength=0.26)
     bm = bmesh.new()
     nuc_c = soma_c + Vector((-0.07, 0.01, -0.06))
     bm_add_cutaway_dome(bm, nuc_c, (0.215, 0.208, 0.208), thickness=0.024,
                         cut_dir=(0.18, 0.10, 0.978), cut_dot=0.28, u_segs=38, v_segs=22,
                         hex_outer="#9c80d4", hex_inner="#6b51a3", hex_rim="#baa2eb")
-    # Delicate heterochromatin / euchromatin strands inside nuclear lamina
+    # Delicate wispy euchromatin ribbons tapering cleanly to fine tips (NO chopped drinking straws!)
     for ci in range(5):
-        ang0 = ci * 1.25
+        ang0 = ci * 1.28 + 0.25
         c_pts = []
-        for k in range(7):
-            t = k / 6.0
-            a = ang0 + t * 2.1
-            r = 0.13 + 0.03 * math.sin(t * math.pi * 2.0 + ci)
-            c_pts.append(nuc_c + Vector((r * math.cos(a), r * math.sin(a), -0.06 - 0.07 * math.sin(t * math.pi))))
-        bm_add_tube(bm, c_pts, 0.0085, rings=7, hex_tint="#8266ba")
+        for k in range(11):
+            t = k / 10.0
+            a = ang0 + t * 2.25
+            r = 0.122 + 0.028 * math.sin(t * math.pi * 2.2 + ci)
+            c_pts.append(nuc_c + Vector((r * math.cos(a), r * math.sin(a), -0.065 - 0.065 * math.sin(t * math.pi))))
+        bm_add_tube(bm, c_pts, lambda t: 0.0028 + 0.0068 * (math.sin(math.pi * t) ** 0.85), rings=7, hex_tint="#8d72c9")
     # 30 Nuclear Pore Complexes embedded on outer nuclear envelope
     for k in range(30):
         phi = k * 2.39996
@@ -1288,38 +1328,39 @@ def build_neuron_cell():
 
     mat_golgi = make_material("MatGolgi", "#edb958", kind="organelle", rough_min=0.26, rough_max=0.40, normal_strength=0.22)
     bm = bmesh.new()
-    # Positioned cleanly in anterior-right perinuclear zone (z = -0.04..+0.04), well in front of posterior microtubules!
-    for layer in range(4):
-        cr = 0.21 + layer * 0.030
+    # Organic undulating asymmetric Golgi cisternae + varied trans-Golgi secretory vesicles
+    golgi_spans = [(-0.54, 0.52, 0.210), (-0.48, 0.56, 0.244), (-0.60, 0.44, 0.276), (-0.42, 0.48, 0.308)]
+    for layer, (a0, a1, cr) in enumerate(golgi_spans):
         pts = [
-            soma_c + Vector((0.04 + cr * math.cos(-0.56 + 1.12 * t),
-                             cr * math.sin(-0.56 + 1.12 * t),
-                             -0.02 + 0.028 * math.sin(t * math.pi)))
-            for t in [k / 12.0 for k in range(13)]
+            soma_c + Vector((
+                0.04 + (cr + 0.012 * math.sin(t * math.pi * 2.5 + layer)) * math.cos(a0 + (a1 - a0) * t),
+                (cr + 0.010 * math.cos(t * math.pi * 2.0 + layer)) * math.sin(a0 + (a1 - a0) * t),
+                -0.025 + 0.026 * math.sin(t * math.pi) + 0.008 * math.cos(layer * 1.6),
+            ))
+            for t in [k / 14.0 for k in range(15)]
         ]
         bm_add_organic_cisterna(bm, pts, lambda t: Vector((1.0, 0.0, 0.0)),
-                                half_height=0.032, thickness=0.015, end_taper=0.45,
+                                half_height=0.030 - 0.002 * layer, thickness=0.015, end_taper=0.38,
                                 hex_tint="#e0a846" if layer < 2 else "#fad482", profile_pts=8)
-        bm_add_sphere(bm, pts[0] + Vector((0.006, -0.014, 0.005)), 0.014, segs=10, rings=7, hex_tint="#ffe29c")
-        bm_add_sphere(bm, pts[-1] + Vector((0.006, 0.014, 0.005)), 0.014, segs=10, rings=7, hex_tint="#ffe29c")
-    for vy, vz in ((0.14, 0.02), (-0.14, 0.02), (0.04, 0.05), (-0.05, 0.04)):
-        bm_add_sphere(bm, soma_c + Vector((0.36, vy, vz)), 0.015, segs=10, rings=7, hex_tint="#ffe29c")
+    for vx, vy, vz, vr in ((0.35, 0.14, 0.02, 0.016), (0.37, -0.11, 0.03, 0.013),
+                           (0.39, 0.03, 0.04, 0.018), (0.34, -0.05, 0.01, 0.012),
+                           (0.31, 0.19, -0.01, 0.014), (0.32, -0.18, 0.00, 0.015)):
+        bm_add_sphere(bm, soma_c + Vector((vx, vy, vz)), vr, segs=10, rings=7, hex_tint="#ffe29c")
     create_mesh_object("Golgi_apparatus", bm, mat_golgi, "Golgi apparatus", "#edb958",
                        amp=0.05, freq=11.0, seed=5.0,
                        extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.28, 0.0, 0.04)))]})
 
-    # 4. Collision-Free Rounded-Cristae Mitochondria (Soma, Hillock, Cutaway Axon, and Unobstructed Hero Bouton!)
+    # 4. Collision-Free Rounded-Cristae Mitochondria (STRICTLY clear of hillock microtubules!)
     mat_mito = make_material("MatMitochondria", "#db664d", kind="organelle", rough_min=0.26, rough_max=0.42, normal_strength=0.22)
     bm = bmesh.new()
     mito_specs = [
-        # Strictly clear of Nucleus (r=0.215 at (-0.07,0.01,-0.06)), Nissl (left), and Golgi (right-mid)
         (soma_c + Vector((0.05, 0.33, -0.05)), (0.088, 0.038, 0.038), (0.15, 0.10, -0.25)),
         (soma_c + Vector((0.06, -0.32, -0.05)), (0.086, 0.038, 0.038), (-0.15, 0.10, 0.28)),
         (soma_c + Vector((-0.34, 0.02, -0.04)), (0.080, 0.036, 0.036), (0.10, 0.12, 1.48)),
-        (axon_center(-1.54) + Vector((0.0, -0.055, -0.04)), (0.072, 0.027, 0.027), (0.0, 0.0, -0.18)),
-        (axon_center(0.18) + Vector((0.0, -0.030, -0.025)), (0.068, 0.021, 0.021), (0.0, 0.0, 0.06)),
-        (axon_center(0.48) + Vector((0.0, 0.028, -0.025)), (0.068, 0.021, 0.021), (0.0, 0.0, -0.06)),
-        # Cleanly nestled inside the upper cavity of the cutaway hero bouton (3.44, 0.14, 0.08)!
+        # Nestled cleanly in upper-anterior hillock pocket well above the lower-posterior microtubule bundle!
+        (axon_center(-1.58) + Vector((0.0, 0.105, 0.012)), (0.070, 0.026, 0.026), (0.08, -0.08, -0.24)),
+        (axon_center(0.18) + Vector((0.0, -0.034, 0.014)), (0.068, 0.021, 0.021), (0.0, 0.0, 0.06)),
+        (axon_center(0.48) + Vector((0.0, 0.034, 0.014)), (0.068, 0.021, 0.021), (0.0, 0.0, -0.06)),
         (Vector((3.45, 0.21, 0.05)), (0.064, 0.026, 0.026), (0.12, -0.08, 0.18)),
     ]
     for pos, rad, rot in mito_specs:
@@ -1327,27 +1368,28 @@ def build_neuron_cell():
     create_mesh_object("Mitochondria", bm, mat_mito, "Mitochondria", "#db664d", amp=0.05, freq=14.0, seed=6.1,
                        extras={"pin_anchor": [round(v, 4) for v in (soma_c + Vector((0.05, 0.33, 0.00)))]})
 
-    # 5. Smooth Continuous Microtubules curving BEHIND Nucleus & Golgi -> Funneling Smoothly Through Hillock -> Axon!
+    # 5. Smooth Parallel Non-Crossing Microtubules curving behind Nucleus -> funneling cleanly below Hillock Mitochondrion -> Axon!
     mat_cyto = make_material("MatCytoskeleton", "#9ad6c8", kind="myelin", rough_min=0.26, rough_max=0.38, normal_strength=0.16)
     bm = bmesh.new()
-    for idx in range(6):
+    lane_ys = (-0.28, -0.19, -0.10, 0.10, 0.19, 0.28)
+    for idx, ly in enumerate(lane_ys):
         ang = (idx / 6.0) * 2.0 * math.pi
-        # Route strictly posterior to Nucleus (z_back ~ -0.34..-0.28) and above/below Golgi!
-        cy_soma = (0.31 if idx % 2 == 0 else -0.31) * (0.55 + 0.45 * abs(math.sin(ang + 0.4)))
-        cz_soma = -0.32 + 0.05 * math.cos(ang)
+        cz_soma = -0.31 + 0.03 * math.cos(ang)
+        hill_y = -0.042 + 0.016 * (idx - 2.5)
+        hill_z = -0.058 + 0.012 * ((idx % 2) - 0.5)
         ctrl = [
-            soma_c + Vector((-0.34, cy_soma * 0.95, cz_soma - 0.03)),
-            soma_c + Vector((-0.06, cy_soma * 1.02, cz_soma - 0.02)),
-            soma_c + Vector((0.24, cy_soma * 0.65, cz_soma + 0.08)),
-            axon_center(-1.74) + Vector((0.0, cy_soma * 0.30, -0.08 + 0.04 * math.sin(ang))),
-            axon_center(-1.38) + Vector((0.0, 0.036 * math.cos(ang), -0.02 + 0.026 * math.sin(ang))),
+            soma_c + Vector((-0.34, ly * 0.95, cz_soma - 0.02)),
+            soma_c + Vector((-0.06, ly * 1.02, cz_soma - 0.02)),
+            soma_c + Vector((0.24, ly * 0.58, cz_soma + 0.10)),
+            axon_center(-1.72) + Vector((0.0, hill_y * 1.25, hill_z - 0.015)),
+            axon_center(-1.42) + Vector((0.0, hill_y * 0.65, hill_z)),
         ]
         for x in (-0.95, -0.30, 0.35, 1.00, 1.65, 2.25, 2.64):
             c = axon_center(x)
-            twist = ang + x * 0.55
-            ctrl.append(c + Vector((0.0, 0.022 * math.cos(twist), 0.020 * math.sin(twist))))
+            twist = ang + x * 0.45
+            ctrl.append(c + Vector((0.0, 0.018 * math.cos(twist), -0.016 + 0.014 * math.sin(twist))))
         pts = catmull_rom(ctrl, samples_per_seg=8)
-        bm_add_tube(bm, pts, 0.0068, rings=8)
+        bm_add_tube(bm, pts, 0.0066, rings=8)
     create_mesh_object("Cytoskeleton_microtubules", bm, mat_cyto, "Microtubule cytoskeleton", "#9ad6c8",
                        amp=0.045, freq=8.0, seed=7.0,
                        extras={"pin_anchor": [round(v, 4) for v in (axon_center(0.24) + Vector((0.0, 0.02, 0.03)))]})
@@ -1475,17 +1517,17 @@ def build_neuron_cell():
                        "Upstream presynaptic terminals", "#f5a55d", amp=0.05, freq=8.0, seed=9.1,
                        extras={"pin_anchor": [round(v, 4) for v in (hero_bouton_pin or soma_c + Vector((-1.4, 0.75, 0.1)))]})
 
-    # 7. Seamless Color-Blended Double-Walled Hillock & AIS (overlaps Soma rim cleanly by 0.016 -> zero shadow hairline!)
+    # 7. Seamless Color-Blended Double-Walled Hillock & AIS (0.015 overlap into Soma port at x=-1.84, rings=36 -> ZERO hairline crack!)
     mat_hill = make_material("MatHillock", "#df9a72", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14)
     bm = bmesh.new()
-    h_xs = [-1.856 + 0.516 * (k / 18.0) for k in range(19)]
+    h_xs = [-1.855 + 0.515 * (k / 20.0) for k in range(21)]
     bm_add_cutaway_tube_shell(bm, [axon_center(x) for x in h_xs],
-                              outer_radii=lambda t: axon_radius(-1.856 + 0.516 * t),
-                              inner_radii=lambda t: max(0.056, axon_radius(-1.856 + 0.516 * t) - (0.042 - 0.020 * t)),
-                              rings=28, arc=cut_arc, ang_center=cut_ang_c, cap_start=False, cap_end=False,
+                              outer_radii=lambda t: axon_radius(-1.855 + 0.515 * t),
+                              inner_radii=lambda t: max(0.056, axon_radius(-1.855 + 0.515 * t) - (0.042 - 0.020 * (t ** 1.35))),
+                              rings=36, arc=cut_arc, ang_center=cut_ang_c, cap_start=False, cap_end=False,
                               color_fn_outer=lambda t: _lerp_hex_srgb("#d98c78", "#ebb46a", t),
                               color_fn_inner=lambda t: _lerp_hex_srgb("#b86f5e", "#c9924d", t),
-                              wave_fn_t=lambda t: axon_wave_u(-1.856 + 0.516 * t))
+                              wave_fn_t=lambda t: axon_wave_u(-1.855 + 0.515 * t))
     create_mesh_object("Axon_hillock", bm, mat_hill, "Axon hillock", "#df9a72",
                        amp=0.05, freq=8.0, seed=10.1,
                        extras={"pin_anchor": [round(v, 4) for v in (axon_center(-1.60) + Vector((0.0, 0.16, 0.05)))]})
@@ -1572,15 +1614,15 @@ def build_neuron_cell():
                     t = j / x_steps
                     c = pts[j]
                     ax_r = axon_radius(x)
-                    taper = 0.25 + 0.75 * (math.sin(math.pi * t) ** 0.30)
+                    taper = 0.22 + 0.78 * (math.sin(math.pi * max(0.01, min(0.99, t))) ** 0.28)
+                    # Continuous swollen cytoplasm-filled paranodal loop cuff baked into each lamella's ends!
+                    loop_swell = 1.0 + 0.55 * (math.exp(-(t ** 2) / 0.0045) + math.exp(-((1.0 - t) ** 2) / 0.0045))
                     orow, irow = [], []
                     for s in range(rings_s + 1):
                         sf = s / rings_s
                         ang = cut_ang_c - arc_s * 0.5 + arc_s * sf
-                        # Spiral growth across wrap + layer
-                        r_in = ax_r + 0.012 + (layer + sf * 0.65) * 0.0185 * taper
-                        r_out = r_in + 0.0105
-                        # Match exact cutaway frame (rad=+Z, perp=-Y => dir_r = (0, -sin(ang), cos(ang)))
+                        r_in = ax_r + 0.010 + (layer + sf * 0.55) * 0.0175 * taper
+                        r_out = r_in + 0.0110 * loop_swell
                         dir_r = Vector((0.0, -math.sin(ang), math.cos(ang)))
                         orow.append(bm_mye.verts.new(B(c + dir_r * r_out)))
                         irow.append(bm_mye.verts.new(B(c + dir_r * r_in)))
@@ -1589,65 +1631,57 @@ def build_neuron_cell():
                 co_l = c_mye_o if layer % 2 == 0 else c_mye_i
                 for j in range(x_steps):
                     v0, v1 = j / x_steps, (j + 1) / x_steps
+                    is_para_end = (j == 0 or j == x_steps - 1)
+                    face_col_o = c_para if is_para_end else co_l
                     for s in range(rings_s):
                         u0, u1 = s / rings_s, (s + 1) / rings_s
                         _new_uv_face(bm_mye, uv_mye, (out_r[j][s], out_r[j][s + 1], out_r[j + 1][s + 1], out_r[j + 1][s]),
-                                     ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), co_l, col_mye)
+                                     ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), face_col_o, col_mye)
                         _new_uv_face(bm_mye, uv_mye, (in_r[j][s], in_r[j + 1][s], in_r[j + 1][s + 1], in_r[j][s + 1]),
                                      ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), c_para, col_mye)
                     _new_uv_face(bm_mye, uv_mye, (out_r[j][0], out_r[j + 1][0], in_r[j + 1][0], in_r[j][0]),
-                                 ((0, v0), (0, v1), (0.2, v1), (0.2, v0)), co_l, col_mye)
+                                 ((0, v0), (0, v1), (0.2, v1), (0.2, v0)), face_col_o, col_mye)
                     _new_uv_face(bm_mye, uv_mye, (out_r[j][-1], in_r[j][-1], in_r[j + 1][-1], out_r[j + 1][-1]),
-                                 ((0, v0), (0.2, v0), (0.2, v1), (0, v1)), co_l, col_mye)
+                                 ((0, v0), (0.2, v0), (0.2, v1), (0, v1)), face_col_o, col_mye)
                 for s in range(rings_s):
                     _new_uv_face(bm_mye, uv_mye, (out_r[0][s], in_r[0][s], in_r[0][s + 1], out_r[0][s + 1]), ((0, 0), (0, 0.2), (1, 0.2), (1, 0)), c_para, col_mye)
                     _new_uv_face(bm_mye, uv_mye, (out_r[-1][s], out_r[-1][s + 1], in_r[-1][s + 1], in_r[-1][s]), ((0, 0), (1, 0), (1, 0.2), (0, 0.2)), c_para, col_mye)
-
-                # CORRECTLY-ORIENTED Paranodal cytoplasmic terminal loops along the BACK cutaway arc (ZERO front blockage!)
-                for x_loop in (la + 0.008, lb - 0.008):
-                    lc = axon_center(x_loop)
-                    lr = axon_radius(x_loop) + 0.015 + layer * 0.014
-                    ring_pts = []
-                    for q in range(15):
-                        ang = cut_ang_c - arc_s * 0.5 + arc_s * (q / 14.0)
-                        dir_r = Vector((0.0, -math.sin(ang), math.cos(ang)))
-                        ring_pts.append(lc + dir_r * lr)
-                    bm_add_tube(bm_mye, ring_pts, 0.0095, rings=7, hex_tint="#76bfb6")
         else:
             xs = [a + (b - a) * (k / 24.0) for k in range(25)]
             pts = [axon_center(x) for x in xs]
             bm_add_tube(bm_mye, pts,
-                        lambda t, x0=a, x1=b: (axon_radius(x0 + (x1 - x0) * t) + 0.092 * (0.14 + 0.86 * (math.sin(math.pi * t) ** 0.42))) * (1.0 + 0.018 * math.sin(t * 10.0)),
+                        lambda t, x0=a, x1=b: (axon_radius(x0 + (x1 - x0) * t) + 0.092 * (0.14 + 0.86 * (math.sin(math.pi * t) ** 0.42))) * (1.0 + 0.014 * math.sin(t * 10.0)),
                         rings=24, arc=2 * math.pi, cap_start=True, cap_end=True, hex_tint="#8ec8db")
-            # Subtle paranodal ridges & Schmidt-Lanterman incisures on intact sheaths
             for x_p in (a + 0.024, b - 0.024):
                 bm_add_torus(bm_mye, axon_center(x_p), (1, 0, 0), axon_radius(x_p) + 0.036, 0.009, maj_segs=18, min_segs=6, hex_tint="#76bfb6")
 
-        # Continuous tapered Schwann cell outer cytoplasmic collar (neurilemma) + nestled oval nucleus (ZERO z-fighting!)
-        s_xs = [a + 0.05 + (b - a - 0.10) * (k / 20.0) for k in range(21)]
+        # Continuous tapered Schwann cell outer cytoplasmic collar (STRICT +0.015 radial clearance -> ZERO sawtooth Z-fighting!)
+        s_xs = [a + 0.07 + (b - a - 0.14) * (k / 20.0) for k in range(21)]
         s_pts = [axon_center(x) for x in s_xs]
         if is_cut:
-            # Upper abaxonal Schwann cytoplasmic collar matching the cutaway internode + nestled oval nucleus INSIDE the bulge!
             bm_add_cutaway_tube_shell(
                 bm_schw, s_pts,
-                outer_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.098 + 0.032 * math.exp(-((t - 0.5) ** 2) / 0.055),
-                inner_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.090,
-                rings=12, arc=0.58 * math.pi, ang_center=math.pi + 0.36 * math.pi, cap_start=True, cap_end=True,
+                outer_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.106 + 0.032 * math.exp(-((t - 0.5) ** 2) / 0.055),
+                inner_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.096,
+                rings=12, arc=0.56 * math.pi, ang_center=math.pi + 0.36 * math.pi, cap_start=True, cap_end=True,
                 hex_outer="#6cbda8", hex_inner="#56a392"
             )
-            # In cutaway frame (rad=+Z, perp=-Y), ang = 1.36*pi => dir_r = (0, +0.905, -0.425) -> upper-back (+Y, -Z)!
-            nuc_c_s = axon_center(0.5 * (a + b)) + Vector((0.0, 0.180, -0.072))
+            nuc_c_s = axon_center(0.5 * (a + b)) + Vector((0.0, 0.184, -0.074))
             bm_add_ellipsoid(bm_schw, nuc_c_s, (0.102, 0.028, 0.036), u_segs=16, v_segs=10, rot_euler=(-0.38, 0.0, 0.0), hex_tint="#4b8f80")
         else:
-            # Cleanly elevated outer cytoplasmic saddle hugging intact internodes (strictly outside myelin radius -> zero z-fight!)
+            def _mye_outer_env(t_s, x0=a, x1=b, sx0=s_xs[0], sx1=s_xs[-1]):
+                x_cur = sx0 + (sx1 - sx0) * t_s
+                t_m = max(0.01, min(0.99, (x_cur - x0) / max(1e-5, x1 - x0)))
+                return (axon_radius(x_cur) + 0.092 * (0.14 + 0.86 * (math.sin(math.pi * t_m) ** 0.42))) * 1.018
+
             bm_add_cutaway_tube_shell(
                 bm_schw, s_pts,
-                outer_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.094 * (0.16 + 0.84 * (math.sin(math.pi * t) ** 0.42)) + 0.011 + 0.028 * math.exp(-((t - 0.5) ** 2) / 0.055),
-                inner_radii=lambda t, x0=s_xs[0], x1=s_xs[-1]: axon_radius(x0 + (x1 - x0) * t) + 0.094 * (0.16 + 0.84 * (math.sin(math.pi * t) ** 0.42)) + 0.003,
-                rings=14, arc=0.72 * math.pi, ang_center=-0.5 * math.pi, cap_start=True, cap_end=True,
+                outer_radii=lambda t: _mye_outer_env(t) + 0.012 + 0.026 * math.exp(-((t - 0.5) ** 2) / 0.055),
+                inner_radii=lambda t: _mye_outer_env(t) + 0.005,
+                rings=16, arc=0.66 * math.pi, ang_center=-0.5 * math.pi, cap_start=True, cap_end=True,
                 hex_outer="#6cbda8", hex_inner="#56a392"
             )
-            nuc_c_s = axon_center(0.5 * (a + b)) + Vector((0.0, 0.182, 0.008))
+            nuc_c_s = axon_center(0.5 * (a + b)) + Vector((0.0, 0.194, 0.008))
             bm_add_ellipsoid(bm_schw, nuc_c_s, (0.104, 0.028, 0.038), u_segs=16, v_segs=10, hex_tint="#4b8f80")
 
     create_mesh_object("Myelin_sheath", bm_mye, mat_myelin, "Myelin sheath (Lamellae)", "#8ec8db",
@@ -1682,15 +1716,15 @@ def build_neuron_cell():
             ang = 2 * math.pi * k / 8.0
             axis = Vector((0.0, math.cos(ang), math.sin(ang)))
             bm_add_ring_protein(bm_nch, nc + axis * r, axis, 0.019, 0.006, 0.024, subunits=4, bulge=0.14, hex_tint="#ffd97a", rings=6)
-        # Juxtaparanodal Kv channels prominently visible inside cutaway Internode 2 margins (x=0.03 and x=0.63) + flank of other nodes
-        juxta_xs = [0.035, 0.625] if n_idx == 1 else ([b + 0.035] if n_idx == 0 else [a - 0.035])
+        # Juxtaparanodal Kv channels prominently visible inside cutaway Internode 2 margins (x=0.055 and x=0.605)
+        juxta_xs = [0.055, 0.605] if n_idx == 1 else ([b + 0.035] if n_idx == 0 else [a - 0.035])
         for jx in juxta_xs:
             jc = axon_center(jx)
-            jr = axon_radius(jx) + 0.009
+            jr = axon_radius(jx) + 0.011
             for k in range(7):
-                ang = math.radians(105) + math.radians(150) * (k / 6.0)
+                ang = math.radians(82) + math.radians(176) * (k / 6.0)
                 axis = Vector((0.0, -math.sin(ang), math.cos(ang)))
-                bm_add_ring_protein(bm_jkv, jc + axis * jr, axis, 0.017, 0.005, 0.022, subunits=4, bulge=0.14, hex_tint="#42c8ed", rings=6)
+                bm_add_ring_protein(bm_jkv, jc + axis * jr, axis, 0.018, 0.005, 0.024, subunits=4, bulge=0.14, hex_tint="#42c8ed", rings=6)
 
     create_mesh_object("Nodes_of_Ranvier", bm_nodes, mat_node, "Nodes of Ranvier", "#f5be64",
                        amp=0.04, freq=12.0, seed=15.0,
@@ -1803,44 +1837,49 @@ def build_membrane_cutaway():
                 jit_y = 0.005 * math.sin(lip_idx * 1.73)
                 rot_a = lip_idx * 2.39996
                 kink_sign = 1.0 if lip_idx % 2 == 0 else -1.0
-                # Bake the hero front cross-section rows (z >= 0.14 or near edges) directly into GLB for crisp selection/Blender preview;
-                # Export the remaining interior rows into GPU-instanced live-undulating fluid lipid lattice!
-                is_baked_hero = (z >= 0.14) or (abs(x) > 1.32) or (z < -0.44)
+                # Keep only a lean outer/front border row baked for Blender macro & raycast selection (< 10K verts!);
+                # Send all interior rows to the unified kinked-tail GPU-instanced fluid bilayer in Three.js!
+                is_baked_hero = (z >= 0.28) or (abs(x) > 1.40)
                 if is_baked_hero:
                     ca, sa = math.cos(rot_a), math.sin(rot_a)
                     for side in (-1.0, 1.0):
                         hy = side * 0.242 + wave_y + jit_y * side
-                        bm_add_ellipsoid(bm_heads, (x, hy, z), (0.038, 0.034, 0.038), u_segs=10, v_segs=7, hex_tint="#e8c892")
-                        pts1 = [
-                            (x - ca * 0.011, hy - side * 0.030, z - sa * 0.011),
-                            (x - ca * 0.014 + sa * 0.006, hy - side * 0.120, z - sa * 0.014 + ca * 0.006),
+                        bm_add_ellipsoid(bm_heads, (x, hy, z), (0.038, 0.034, 0.038), u_segs=8, v_segs=5, hex_tint="#e8c892")
+                        # Smooth organically waving twin fatty-acid acyl tails (zero rigid woody chopstick kinks!)
+                        pts1 = catmull_rom([
+                            (x - ca * 0.011, hy - side * 0.028, z - sa * 0.011),
+                            (x - ca * 0.015 + sa * 0.007, hy - side * 0.118, z - sa * 0.015 + ca * 0.007),
                             (x - ca * 0.008, hy - side * 0.212, z - sa * 0.008),
-                        ]
-                        kink = 0.028 * kink_sign
-                        pts2 = [
-                            (x + ca * 0.011, hy - side * 0.030, z + sa * 0.011),
-                            (x + ca * 0.016, hy - side * 0.105, z + sa * 0.016),
-                            (x + ca * 0.032 + sa * kink * 0.35, hy - side * 0.155, z + sa * 0.026 + kink * 0.32),
-                            (x + ca * 0.015, hy - side * 0.212, z + sa * 0.013),
-                        ]
-                        bm_add_tube(bm_tails, pts1, 0.0078, rings=6, cap_start=False, cap_end=True, hex_tint="#bd9960")
-                        bm_add_tube(bm_tails, pts2, 0.0078, rings=6, cap_start=False, cap_end=True, hex_tint="#a6834e")
-                    # Physically bonded glycocalyx oligosaccharide stalk on ECF heads (ZERO floating bubbles!)
-                    if lip_idx % 9 == 2 and z > 0.14:
+                        ], 3)
+                        kink = 0.016 * kink_sign
+                        pts2 = catmull_rom([
+                            (x + ca * 0.011, hy - side * 0.028, z + sa * 0.011),
+                            (x + ca * 0.017 + sa * kink * 0.5, hy - side * 0.108, z + sa * 0.017 + kink * 0.4),
+                            (x + ca * 0.022 + sa * kink, hy - side * 0.162, z + sa * 0.020 + kink * 0.7),
+                            (x + ca * 0.012, hy - side * 0.212, z + sa * 0.012),
+                        ], 2)
+                        bm_add_tube(bm_tails, pts1, 0.0072, rings=5, cap_start=False, cap_end=True, hex_tint="#c29e65")
+                        bm_add_tube(bm_tails, pts2, 0.0072, rings=5, cap_start=False, cap_end=True, hex_tint="#ab8852")
+                    # Delicate branching glycocalyx sugar tree (replaces stiff white antenna pins!)
+                    if lip_idx % 11 == 2 and z > 0.24:
                         hy_top = 0.242 + wave_y + jit_y
-                        g_pts = [
+                        g_main = catmull_rom([
                             (x, hy_top + 0.026, z),
-                            (x + 0.012, hy_top + 0.064, z + 0.006),
-                            (x + 0.026, hy_top + 0.098, z - 0.006),
-                        ]
-                        bm_add_tube(bm_heads, g_pts, 0.006, rings=6, hex_tint="#c9e6c7")
-                        for gp in g_pts[1:]:
-                            bm_add_sphere(bm_heads, gp, 0.014, segs=8, rings=6, hex_tint="#d9f2d7")
-                    # Intercalated cholesterol tetracyclic ring nestled smoothly between acyl chains
-                    if lip_idx % 5 == 0:
-                        ch_y = (0.068 if (lip_idx // 5) % 2 == 0 else -0.068) + wave_y
-                        bm_add_ellipsoid(bm_tails, (x, ch_y, z + 0.006), (0.018, 0.090, 0.011),
-                                         u_segs=8, v_segs=6, rot_euler=(0.06, rot_a * 0.3, 0.06), hex_tint="#d9b468")
+                            (x + 0.014, hy_top + 0.068, z + 0.008),
+                            (x + 0.032, hy_top + 0.106, z - 0.006),
+                        ], 3)
+                        g_fork = catmull_rom([
+                            (x + 0.014, hy_top + 0.068, z + 0.008),
+                            (x - 0.008, hy_top + 0.098, z + 0.016),
+                        ], 3)
+                        bm_add_tube(bm_heads, g_main, 0.0045, rings=5, hex_tint="#b6dfb5")
+                        bm_add_tube(bm_heads, g_fork, 0.0040, rings=5, hex_tint="#b6dfb5")
+                        for gp in (g_main[len(g_main) // 2], g_main[-1], g_fork[-1]):
+                            bm_add_ellipsoid(bm_heads, gp, (0.011, 0.009, 0.010), u_segs=7, v_segs=5, hex_tint="#d4f2d2")
+                    if lip_idx % 6 == 0:
+                        ch_y = (0.068 if (lip_idx // 6) % 2 == 0 else -0.068) + wave_y
+                        bm_add_ellipsoid(bm_tails, (x, ch_y, z + 0.006), (0.016, 0.088, 0.010),
+                                         u_segs=7, v_segs=5, rot_euler=(0.06, rot_a * 0.3, 0.06), hex_tint="#dbb66a")
                 else:
                     gpu_lipids.extend([round(x, 4), round(wave_y, 4), round(z, 4), round(rot_a, 3), kink_sign])
                 lip_idx += 1
@@ -1855,33 +1894,46 @@ def build_membrane_cutaway():
                        "Phospholipid bilayer (Hydrophobic tails & cholesterol)", "#b5925b", amp=0.045, freq=12.0, seed=1.4,
                        extras={"pin_anchor": [-0.62, 0.02, 0.30]})
 
-    # 2. Authentic P-Type Na+/K+ ATPase Pump (px = -0.96): Solid 10-TM cryo-EM barrel + Beta-subunit cap + Articulated A/P/N domains
+    # 2. Cryo-EM Metaball-Sculpted P-Type Na+/K+ ATPase Pump (px = -0.96)
     bm = bmesh.new()
     bm_add_cryo_barrel_envelope(
         bm, (px, 0.0, 0.0), height=0.58, outer_r=0.175, inner_r=0.095,
-        arc=1.34 * math.pi, ang_center=-0.5 * math.pi, v_segs=12, u_segs=22,
-        bulge_fn=lambda t: 1.0 + 0.14 * math.sin(math.pi * t),
+        arc=1.34 * math.pi, ang_center=-0.5 * math.pi, v_segs=16, u_segs=28,
+        bulge_fn=lambda t: 1.0 + 0.16 * math.sin(math.pi * t),
         inner_fn=lambda t: 0.92 - 0.16 * math.sin(math.pi * t),
         hex_outer="#7d6cd4", hex_inner="#a394ed", hex_cut="#8c7ce0"
     )
-    # Extracellular glycosylated beta-subunit cap arch
-    bm_add_ellipsoid(bm, (px - 0.08, 0.34, -0.04), (0.115, 0.072, 0.088), u_segs=16, v_segs=10, noise_amp=0.08, seed=2.0, hex_tint="#9c8ef0")
-    bm_add_tube(bm, [(px - 0.11, 0.22, -0.04), (px - 0.09, 0.32, -0.04)], 0.026, rings=8, hex_tint="#8a7be0")
-    # Sculpted cytoplasmic P-type domains (A-Actuator, P-Phosphorylation, hinged N-Nucleotide jaw) connected by stalks!
-    bm_add_tube(bm, [(px - 0.10, -0.24, 0.0), (px - 0.12, -0.35, 0.02)], 0.028, rings=8, hex_tint="#7463c9")
-    bm_add_ellipsoid(bm, (px - 0.13, -0.38, 0.03), (0.082, 0.068, 0.062), u_segs=16, v_segs=10, noise_amp=0.08, seed=2.1, hex_tint="#7362c7")
-    bm_add_tube(bm, [(px + 0.02, -0.25, -0.02), (px + 0.03, -0.35, -0.01)], 0.032, rings=8, hex_tint="#8878de")
-    bm_add_ellipsoid(bm, (px + 0.03, -0.37, -0.01), (0.084, 0.068, 0.062), u_segs=16, v_segs=10, noise_amp=0.07, seed=2.3, hex_tint="#9384e8")
-    bm_add_tube(bm, catmull_rom([(px + 0.06, -0.36, 0.01), (px + 0.13, -0.41, 0.05), (px + 0.16, -0.46, 0.06)], 5),
-                lambda t: 0.038 * (0.9 + 0.2 * math.sin(math.pi * t)), rings=9, hex_tint="#8676dc")
-    bm_add_ellipsoid(bm, (px + 0.15, -0.47, 0.05), (0.086, 0.066, 0.062), u_segs=16, v_segs=10, noise_amp=0.08, seed=2.5, hex_tint="#a79af5")
+    # Cryo-EM metaball extracellular glycosylated beta-subunit cap
+    bm_add_cryoem_metaball(bm, [
+        {"pos": (px - 0.10, 0.26, -0.04), "r": 0.052},
+        {"pos": (px - 0.09, 0.33, -0.04), "r": 0.088, "kind": "ELLIPSOID", "size": (0.10, 0.068, 0.082)},
+        {"pos": (px - 0.02, 0.35, -0.05), "r": 0.072},
+        {"pos": (px - 0.14, 0.31, -0.01), "r": 0.064},
+    ], resolution=0.024, smooth_iters=3, color_fn=lambda p: _lib_lerp_hex_srgb("#8070d8", "#b3a5fc", min(1.0, max(0.0, (p.y - 0.24) / 0.16))))
+    # Cryo-EM metaball articulated cytoplasmic A (Actuator), P (Phosphorylation), and N (Nucleotide) domains + carved ATP catalytic cleft!
+    bm_add_cryoem_metaball(bm, [
+        # Actuator (A) domain stalk + bilobed head (left)
+        {"pos": (px - 0.10, -0.27, 0.00), "r": 0.046},
+        {"pos": (px - 0.13, -0.35, 0.02), "r": 0.078},
+        {"pos": (px - 0.17, -0.39, 0.04), "r": 0.064},
+        # Phosphorylation (P) central Rossmann core
+        {"pos": (px + 0.02, -0.28, -0.02), "r": 0.052},
+        {"pos": (px + 0.03, -0.36, -0.01), "r": 0.084},
+        {"pos": (px - 0.02, -0.41, 0.01), "r": 0.064},
+        # Nucleotide-binding (N) hinged jaw lobe (right-lower)
+        {"pos": (px + 0.11, -0.40, 0.03), "r": 0.062},
+        {"pos": (px + 0.16, -0.46, 0.05), "r": 0.086},
+        {"pos": (px + 0.19, -0.42, 0.02), "r": 0.064},
+        # Negative metaball carving the authentic concave ATP catalytic cleft between P & N domains!
+        {"pos": (px + 0.09, -0.41, 0.085), "r": 0.058, "negative": True, "stiffness": 2.4},
+    ], resolution=0.024, smooth_iters=3, color_fn=lambda p: _lib_lerp_hex_srgb("#6d5cc2", "#ada0f7", min(1.0, max(0.0, (p.x - (px - 0.18)) / 0.38))))
     create_mesh_object("Na_K_ATPase_pump", bm,
-                       make_material("MatPump", "#8f7fe6", kind="protein", rough_min=0.34, rough_max=0.50, normal_strength=0.20),
-                       "Na+/K+ ATPase pump", "#8f7fe6", amp=0.05, freq=8.0, seed=2.0,
+                       make_material("MatPump", "#8f7fe6", kind="protein", rough_min=0.32, rough_max=0.48, normal_strength=0.22),
+                       "Na+/K+ ATPase pump", "#8f7fe6", amp=0.055, freq=9.0, seed=2.0,
                        extras={"pivot": [px, 0.0, 0.0], "pump_x": px, "atp_pocket": [px + 0.09, -0.41, 0.09],
                                "pin_anchor": [px - 0.12, 0.34, 0.04]})
 
-    # Clean alternating-access E1 <-> E2 gating cradle seated inside the pump cavity (NO sideways rotation collision!)
+    # Clean alternating-access E1 <-> E2 gating cradle seated inside the pump cavity
     def build_pump_cradle(bm_target, e2_state):
         for sign in (-1.0, 1.0):
             top_x = sign * (0.022 + 0.054 * e2_state)
@@ -1892,7 +1944,6 @@ def build_membrane_cutaway():
                 (top_x, 0.23, 0.01),
             ], 6)
             bm_add_tube(bm_target, pts, lambda t: 0.026 * (0.88 + 0.28 * math.sin(math.pi * t)), rings=10, hex_tint="#bfb2fa")
-            # Sculpted occluding gate wedge at constriction end
             bm_add_ellipsoid(bm_target, (top_x * 0.85, 0.18, 0.02), (0.024, 0.036, 0.022), u_segs=10, v_segs=7, hex_tint="#d2c8ff")
             bm_add_ellipsoid(bm_target, (bot_x * 0.85, -0.18, 0.02), (0.024, 0.036, 0.022), u_segs=10, v_segs=7, hex_tint="#d2c8ff")
 
@@ -1914,32 +1965,39 @@ def build_membrane_cutaway():
                        "ATP hydrolysis site", "#f5d871", amp=0.04, freq=11.0, seed=2.7,
                        extras={"pin_anchor": [px + 0.09, -0.41, 0.12]})
 
-    # 3. Biophysically Accurate Dimeric K2P K+ Leak Channel (lx = -0.34) — ZERO VSDs, Iconic Extracellular Cap Arch!
+    # 3. Cryo-EM Metaball-Sculpted Dimeric K2P K+ Leak Channel (lx = -0.34) — Authentic Coiled-Coil Helical Cap + Side Fenestrations (NO padlock handle!)
     bm = bmesh.new()
     bm_add_cryo_barrel_envelope(
-        bm, (lx, 0.0, 0.0), height=0.56, outer_r=0.132, inner_r=0.068,
-        arc=1.38 * math.pi, ang_center=-0.5 * math.pi, v_segs=12, u_segs=22,
-        bulge_fn=lambda t: 0.96 + 0.14 * ((abs(t - 0.5) * 2.0) ** 1.6),
+        bm, (lx, 0.0, 0.0), height=0.56, outer_r=0.136, inner_r=0.068,
+        arc=1.38 * math.pi, ang_center=-0.5 * math.pi, v_segs=16, u_segs=28,
+        bulge_fn=lambda t: 0.96 + 0.15 * ((abs(t - 0.5) * 2.0) ** 1.5),
         inner_fn=lambda t: 0.72 + 0.30 * abs(t - 0.68),
-        hex_outer="#36a694", hex_inner="#66dec8", hex_cut="#4cc7b2"
+        hex_outer="#32a18f", hex_inner="#66dec8", hex_cut="#49c4af"
     )
-    # Sculpted low-profile K2P extracellular helical cap dome with lateral K+ side portals
-    cap_pts = catmull_rom([
-        (lx - 0.115, 0.24, -0.02),
-        (lx - 0.085, 0.35, 0.00),
-        (lx, 0.39, 0.01),
-        (lx + 0.085, 0.35, 0.00),
-        (lx + 0.115, 0.24, -0.02),
-    ], 6)
-    bm_add_tube(bm, cap_pts, lambda t: 0.036 * (0.82 + 0.35 * math.sin(math.pi * t)), rings=10, hex_tint="#6de3ce")
-    bm_add_ellipsoid(bm, (lx, 0.39, 0.00), (0.072, 0.036, 0.052), u_segs=14, v_segs=9, hex_tint="#7ef0db")
-    # Internal M2/M4 pore helices + narrow constitutive TVGYG selectivity filter (always open!)
+    # Sculpted dimeric M1-P1 crossing coiled-coil extracellular cap dome fused seamlessly INTO the K2P barrel with lateral K+ portals!
+    bm_add_cryoem_metaball(bm, [
+        # Anchored base stalks seated deep into top rim of K2P barrel (y = 0.21..0.28)
+        {"pos": (lx - 0.098, 0.22, -0.04), "r": 0.066},
+        {"pos": (lx - 0.088, 0.29, -0.04), "r": 0.064},
+        {"pos": (lx - 0.066, 0.35, -0.02), "r": 0.066},
+        {"pos": (lx + 0.098, 0.22, -0.04), "r": 0.066},
+        {"pos": (lx + 0.088, 0.29, -0.04), "r": 0.064},
+        {"pos": (lx + 0.066, 0.35, -0.02), "r": 0.066},
+        # Sculpted bilobed extracellular helical apex crown
+        {"pos": (lx - 0.032, 0.40, 0.00), "r": 0.070},
+        {"pos": (lx + 0.032, 0.40, 0.00), "r": 0.070},
+        {"pos": (lx, 0.42, -0.02), "r": 0.066},
+        # Negative metaballs carving the twin lateral K+ exit fenestration tunnels cleanly above the barrel rim!
+        {"pos": (lx, 0.315, 0.055), "r": 0.046, "negative": True, "stiffness": 2.4},
+        {"pos": (lx - 0.042, 0.325, 0.048), "r": 0.038, "negative": True, "stiffness": 2.5},
+        {"pos": (lx + 0.042, 0.325, 0.048), "r": 0.038, "negative": True, "stiffness": 2.5},
+    ], resolution=0.020, smooth_iters=3, color_fn=lambda p: _lib_lerp_hex_srgb("#38ad9a", "#8ef7e4", min(1.0, max(0.0, (p.y - 0.22) / 0.24))))
     for sign in (-1.0, 1.0):
         h_pts = catmull_rom([(lx + sign * 0.076, -0.27, 0.01), (lx + sign * 0.056, 0.0, -0.02), (lx + sign * 0.044, 0.25, 0.0)], 5)
         bm_add_tube(bm, h_pts, 0.022, rings=9, hex_tint="#54cfb9")
     create_mesh_object("K_leak_channel", bm,
-                       make_material("MatKLeak", "#4ec7b2", kind="protein", rough_min=0.34, rough_max=0.50, normal_strength=0.20),
-                       "K+ leak channel (K2P)", "#4ec7b2", amp=0.05, freq=9.0, seed=3.0,
+                       make_material("MatKLeak", "#4ec7b2", kind="protein", rough_min=0.32, rough_max=0.48, normal_strength=0.22),
+                       "K+ leak channel (K2P)", "#4ec7b2", amp=0.055, freq=10.0, seed=3.0,
                        extras={"pore_x": lx, "pin_anchor": [lx, 0.44, 0.04]})
 
     # 4. Cryo-EM Voltage-gated Na+ Channel (Nav, nx = +0.30) with S4/S6 Activate morph & Integrated S6 Cuffs + Curved-Dock IFMT Lid
@@ -2080,36 +2138,38 @@ def build_chemical_synapse():
     for j in range(u_segs):
         _new_uv_face(bm, uv_pre, (outer_rows[-1][j], outer_rows[-1][j + 1], inner_rows[-1][j + 1], inner_rows[-1][j]), ((0, 0), (1, 0), (1, 0.2), (0, 0.2)), c_sh_o, col_pre)
 
-    # Active-zone lipid bilayer: bake crisp front cutaway rows directly, export interior lattice for GPU instancing (< 18K verts!)
+    # Continuous active-zone lipid bilayer: export FULL interior lattice to unified GPU instancing + smooth front cutaway fascia (NO isolated 3x2 picket fences!)
     pre_gpu_lipids = []
     z = -0.80
     row_idx = 0
     while z <= 0.42:
         x = -0.86 + (0.042 if row_idx % 2 else 0.0)
         while x <= 0.86:
-            if math.hypot(x, z) < 0.88 and z < 0.34 + 0.12 * abs(x):
+            if math.hypot(x, z) < 0.88 and z < 0.36 + 0.10 * abs(x):
                 skip = any(math.hypot(x - hx, z - hz) < 0.165 for hx, hz in cav_sites + reuptake_sites)
-                # Fusion site hole radius 0.185 matches flared omega vesicle lip flush!
-                skip = skip or math.hypot(x - fusion_site[0], z - fusion_site[1]) < 0.185
+                skip = skip or math.hypot(x - fusion_site[0], z - fusion_site[1]) < 0.188
                 if not skip:
-                    # Leave clean front viewing windows for Cav channels AND the central omega fusion pore!
-                    front_notch = any(z > hz - 0.02 and abs(x - hx) < 0.14 for hx, hz in cav_sites)
+                    front_notch = any(z > hz - 0.02 and abs(x - hx) < 0.145 for hx, hz in cav_sites)
                     front_notch = front_notch or (z > fusion_site[1] - 0.02 and abs(x - fusion_site[0]) < 0.195)
                     if not front_notch:
-                        if z >= 0.16 or abs(x) > 0.72:
-                            bm_add_sphere(bm, (x, pre_y_bot, z), 0.028, segs=9, rings=6, hex_tint="#e6c68f")
-                            bm_add_sphere(bm, (x, pre_y_top, z), 0.026, segs=9, rings=6, hex_tint="#e6c68f")
-                            bm_add_tube(bm, [(x - 0.008, pre_y_bot + 0.022, z), (x - 0.008, pre_y_top - 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#b3915a")
-                            bm_add_tube(bm, [(x + 0.010, pre_y_bot + 0.022, z), (x + 0.015, 0.5 * (pre_y_bot + pre_y_top), z + 0.007), (x + 0.008, pre_y_top - 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#9e7d4a")
+                        if z >= 0.26 or abs(x) > 0.78:
+                            bm_add_sphere(bm, (x, pre_y_bot, z), 0.027, segs=8, rings=5, hex_tint="#e6c68f")
+                            bm_add_sphere(bm, (x, pre_y_top, z), 0.026, segs=8, rings=5, hex_tint="#e6c68f")
+                            bm_add_tube(bm, [(x - 0.008, pre_y_bot + 0.020, z), (x - 0.008, pre_y_top - 0.020, z)], 0.0068, rings=5, cap_start=False, cap_end=False, hex_tint="#bc9860")
+                            bm_add_tube(bm, [(x + 0.009, pre_y_bot + 0.020, z), (x + 0.013, 0.5 * (pre_y_bot + pre_y_top), z + 0.005), (x + 0.008, pre_y_top - 0.020, z)], 0.0068, rings=5, cap_start=False, cap_end=False, hex_tint="#a6834e")
                         else:
                             pre_gpu_lipids.extend([round(x, 4), round(pre_y_bot, 4), round(z, 4)])
-            x += 0.084
-        z += 0.074
+            x += 0.082
+        z += 0.072
         row_idx += 1
 
-    # Delicate trans-synaptic neurexin-neuroligin adhesion filaments spanning the cleft edges
-    for ax, az in ((-0.66, -0.26), (0.66, -0.26), (-0.22, -0.34), (0.24, -0.34)):
-        bm_add_tube(bm, [(ax, pre_y_bot, az), (ax + 0.015, 0.03, az + 0.01), (ax, post_y_top, az)], 0.008, rings=6, hex_tint="#9ec9b8")
+    # Sculpted beaded LNS-domain neurexin-neuroligin trans-synaptic adhesion dimers (replaces bare bent gray wires!)
+    for ax, az in ((-0.68, -0.28), (0.68, -0.28), (-0.22, -0.36), (0.24, -0.36)):
+        adh_pts = catmull_rom([(ax, pre_y_bot, az), (ax + 0.012, 0.03, az + 0.008), (ax, post_y_top, az)], 4)
+        bm_add_tube(bm, adh_pts, 0.0065, rings=6, hex_tint="#8ebdab")
+        for bead_f in (0.28, 0.50, 0.72):
+            bp = adh_pts[int(bead_f * (len(adh_pts) - 1))]
+            bm_add_ellipsoid(bm, bp, (0.016, 0.014, 0.015), u_segs=8, v_segs=6, hex_tint="#aed9c8" if bead_f == 0.50 else "#8ac4b0")
 
     create_mesh_object("Presynaptic_terminal", bm,
                        make_material("MatPreTerm", "#8ec4ad", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
@@ -2179,40 +2239,45 @@ def build_chemical_synapse():
     fx, fz = fusion_site
 
     def build_fusing_vesicle(bm_target, exo_st):
-        """Double-walled smooth cutaway vesicle morphing seamlessly from closed docked sphere -> flush omega fusion pore!"""
+        """Double-walled wide-cutaway smooth vesicle morphing seamlessly from docked cup -> flush omega fusion pore!
+        Uses wide 216-deg back cutaway arc (162..378 deg) + beveled front lips + strict r_in < r_out (ZERO vertical bottom slit!)."""
         uv_f = _uv_layer(bm_target)
         col_f = _col_layer(bm_target)
         co = _srgb_rgba("#eda868")
         ci = _srgb_rgba("#b87542")
         cr = _srgb_rgba("#f7c994")
-        u_seg, v_seg = 28, 18
-        phi0, phi1 = math.radians(130), math.radians(410)
-        thick = 0.022
+        u_seg, v_seg = 30, 18
+        phi0, phi1 = math.radians(162), math.radians(378)
+        thick = 0.021
 
         def ves_pt(t, phi, is_inner):
-            # Basis (exo_st=0): closed spherical cutaway vesicle centered at (fx, 0.43, fz), r=0.125 (t=0 bottom, t=1 closed top pole!)
-            th_b = 0.06 + (math.pi - 0.12) * t
+            # Basis (exo_st=0): clean spherical cutaway vesicle centered at (fx, 0.43, fz), r=0.125
+            # Start bottom ring safely above polar singularity (th_b=0.20 -> r_o=0.0248, r_i=0.0170, zero inside-out pinch!)
+            th_b = 0.20 + (math.pi - 0.34) * t
             rb = (0.125 - thick) if is_inner else 0.125
-            pb = Vector((fx + rb * math.sin(th_b) * math.cos(phi),
-                         0.43 - rb * math.cos(th_b),
-                         fz + rb * math.sin(th_b) * math.sin(phi)))
-            # Exocytosis (exo_st=1): continuous omega-shaped flask whose flared bottom rim joins flush at y=pre_y_bot, r=0.192
-            # while its upper dome stays smoothly CLOSED at top!
+            pb = Vector((
+                fx + rb * math.sin(th_b) * math.cos(phi),
+                0.43 - rb * math.cos(th_b),
+                fz + rb * math.sin(th_b) * math.sin(phi),
+            ))
+            # Exocytosis (exo_st=1): smooth continuous omega flask flaring flush to y=pre_y_bot, r=0.192
             if t < 0.28:
                 u_fl = t / 0.28
-                r_om = 0.192 - 0.105 * (u_fl ** 0.72)  # Flares out smoothly to 0.192 meeting active zone lipid hole (0.185)!
+                r_om = 0.192 - 0.104 * (u_fl ** 0.72)
                 y_om = pre_y_bot + 0.095 * u_fl
             else:
                 u_dm = (t - 0.28) / 0.72
-                th_d = 0.48 + (math.pi - 0.54) * u_dm
+                th_d = 0.48 + (math.pi - 0.62) * u_dm
                 r_om = 0.118 * math.sin(th_d) + 0.040 * (1.0 - u_dm) ** 2
                 y_om = 0.365 - 0.115 * math.cos(th_d)
-            r_use = max(0.008, r_om - (thick if is_inner else 0.0))
-            y_use = y_om + (thick * 0.6 * (1.0 - t) if is_inner else 0.0)
+            r_use = max(0.016, r_om - (thick if is_inner else 0.0))
+            if is_inner:
+                r_use = min(r_use, r_om - 0.008)
+            y_use = y_om + (thick * 0.55 * (1.0 - t) if is_inner else 0.0)
             pm = Vector((fx + r_use * math.cos(phi), y_use, fz + r_use * math.sin(phi)))
             return pb.lerp(pm, exo_st)
 
-        o_rows, i_rows = [], []
+        o_rows, i_rows, lip0_r, lip1_r = [], [], [], []
         for i in range(v_seg + 1):
             t = i / v_seg
             orow, irow = [], []
@@ -2220,6 +2285,8 @@ def build_chemical_synapse():
                 phi = phi0 + (phi1 - phi0) * (j / u_seg)
                 orow.append(bm_target.verts.new(B(ves_pt(t, phi, False))))
                 irow.append(bm_target.verts.new(B(ves_pt(t, phi, True))))
+            lip0_r.append(bm_target.verts.new(B(0.5 * (ves_pt(t, phi0 - 0.05, False) + ves_pt(t, phi0 - 0.05, True)))))
+            lip1_r.append(bm_target.verts.new(B(0.5 * (ves_pt(t, phi1 + 0.05, False) + ves_pt(t, phi1 + 0.05, True)))))
             o_rows.append(orow)
             i_rows.append(irow)
 
@@ -2231,21 +2298,27 @@ def build_chemical_synapse():
                              ((u0, v0), (u1, v0), (u1, v1), (u0, v1)), co, col_f)
                 _new_uv_face(bm_target, uv_f, (i_rows[i][j], i_rows[i + 1][j], i_rows[i + 1][j + 1], i_rows[i][j + 1]),
                              ((u0, v0), (u0, v1), (u1, v1), (u1, v0)), ci, col_f)
-            # Double-walled cutaway side edges
-            _new_uv_face(bm_target, uv_f, (o_rows[i][0], i_rows[i][0], i_rows[i + 1][0], o_rows[i + 1][0]),
-                         ((0, v0), (0.2, v0), (0.2, v1), (0, v1)), cr, col_f)
-            _new_uv_face(bm_target, uv_f, (o_rows[i][-1], o_rows[i + 1][-1], i_rows[i + 1][-1], i_rows[i][-1]),
-                         ((0, v0), (0, v1), (0.2, v1), (0.2, v0)), cr, col_f)
-        # Bottom fusion lip & smoothly closed top crown pole (ZERO open chimney!)
+            # Rounded beveled front cutaway edges
+            _new_uv_face(bm_target, uv_f, (o_rows[i][0], lip0_r[i], lip0_r[i + 1], o_rows[i + 1][0]),
+                         ((0, v0), (0.1, v0), (0.1, v1), (0, v1)), cr, col_f)
+            _new_uv_face(bm_target, uv_f, (lip0_r[i], i_rows[i][0], i_rows[i + 1][0], lip0_r[i + 1]),
+                         ((0.1, v0), (0.2, v0), (0.2, v1), (0.1, v1)), cr, col_f)
+            _new_uv_face(bm_target, uv_f, (o_rows[i][-1], o_rows[i + 1][-1], lip1_r[i + 1], lip1_r[i]),
+                         ((0, v0), (0, v1), (0.1, v1), (0.1, v0)), cr, col_f)
+            _new_uv_face(bm_target, uv_f, (lip1_r[i], lip1_r[i + 1], i_rows[i + 1][-1], i_rows[i][-1]),
+                         ((0.1, v0), (0.1, v1), (0.2, v1), (0.2, v0)), cr, col_f)
+        # Smooth bottom fusion lip & closed top crown pole
         top_o = bm_target.verts.new(B(Vector((fx, 0.555 * (1 - exo_st) + 0.480 * exo_st, fz))))
         top_i = bm_target.verts.new(B(Vector((fx, (0.555 - thick) * (1 - exo_st) + (0.480 - thick) * exo_st, fz))))
+        top_m = bm_target.verts.new(B(Vector((fx, (0.555 - 0.5 * thick) * (1 - exo_st) + (0.480 - 0.5 * thick) * exo_st, fz))))
         for j in range(u_seg):
             _new_uv_face(bm_target, uv_f, (o_rows[0][j], i_rows[0][j], i_rows[0][j + 1], o_rows[0][j + 1]), ((0, 0), (0, 0.2), (1, 0.2), (1, 0)), cr, col_f)
             _new_uv_face(bm_target, uv_f, (o_rows[-1][j], o_rows[-1][j + 1], top_o), ((0, 0.95), (1, 0.95), (0.5, 1.0)), co, col_f)
             _new_uv_face(bm_target, uv_f, (i_rows[-1][j + 1], i_rows[-1][j], top_i), ((1, 0.95), (0, 0.95), (0.5, 1.0)), ci, col_f)
-        # Close cutaway side rim right up to top pole (zero tiny V-slit!)
-        _new_uv_face(bm_target, uv_f, (o_rows[-1][0], i_rows[-1][0], top_i, top_o), ((0, 0.95), (0.2, 0.95), (0.2, 1.0), (0, 1.0)), cr, col_f)
-        _new_uv_face(bm_target, uv_f, (o_rows[-1][-1], top_o, top_i, i_rows[-1][-1]), ((0, 0.95), (0, 1.0), (0.2, 1.0), (0.2, 0.95)), cr, col_f)
+        _new_uv_face(bm_target, uv_f, (o_rows[-1][0], lip0_r[-1], top_m, top_o), ((0, 0.95), (0.1, 0.95), (0.1, 1.0), (0, 1.0)), cr, col_f)
+        _new_uv_face(bm_target, uv_f, (lip0_r[-1], i_rows[-1][0], top_i, top_m), ((0.1, 0.95), (0.2, 0.95), (0.2, 1.0), (0.1, 1.0)), cr, col_f)
+        _new_uv_face(bm_target, uv_f, (o_rows[-1][-1], top_o, top_m, lip1_r[-1]), ((0, 0.95), (0, 1.0), (0.1, 1.0), (0.1, 0.95)), cr, col_f)
+        _new_uv_face(bm_target, uv_f, (lip1_r[-1], top_m, top_i, i_rows[-1][-1]), ((0.1, 0.95), (0.1, 1.0), (0.2, 1.0), (0.2, 0.95)), cr, col_f)
 
     bm_fus, fus_morph = build_dual_morph_coords(build_fusing_vesicle)
     fusing = create_mesh_object("Fusing_synaptic_vesicle", bm_fus,
@@ -2257,32 +2330,32 @@ def build_chemical_synapse():
                                         "pin_anchor_morph": [fx - 0.13, 0.32, fz + 0.09]})
     apply_morph_target(fusing, "Exocytosis", fus_morph)
 
-    # Origin-Centered Morph-Zippering 4-Helix SNARE Bundles + Bilobed Synaptotagmin C2AB Sensors!
+    # Membrane-Anchored Morph-Zippering 4-Helix SNARE Bundles wrapping seamlessly from active zone -> vesicle neck + Synaptotagmin C2AB!
     synaptotagmin_sites = []
 
     def build_snare_mesh(bm_target, zip_st):
         snare_colors = ("#e88470", "#95db8c", "#6ec280", "#f0c66c")
-        for sx in (-0.16, 0.16):
+        for sx in (-0.155, 0.155):
+            side = 1.0 if sx > 0 else -1.0
             for hi, helix_off in enumerate((0.0, 1.57, 3.14, 4.71)):
                 pts = []
-                for k in range(12):
-                    t = k / 11.0
-                    # Uncoiled upright trans-SNARE (zip=0) -> tightly coiled horizontal cis-SNARE pulling vesicle down (zip=1)!
-                    r_coil = 0.026 * (1.0 - 0.25 * zip_st)
-                    x_pull = sx * (1.0 + 0.14 * zip_st) + (0.045 * (-1 if sx > 0 else 1) * t * (1.0 - zip_st))
-                    y_h = (0.18 * t) * (1.0 - 0.45 * zip_st) + 0.01
-                    a = k * (0.78 + 0.35 * zip_st) + helix_off
-                    pts.append((x_pull + r_coil * math.cos(a), y_h, 0.01 + r_coil * math.sin(a)))
-                bm_add_tube(bm_target, pts, 0.0105, rings=8, hex_tint=snare_colors[hi])
-            # Bilobed C2A/C2B Synaptotagmin Ca2+ sensor swinging inward onto the active zone upon Ca2+ binding
-            st_x = sx * (1.12 - 0.12 * zip_st)
-            st_y = 0.035 - 0.022 * zip_st
-            st_z = 0.055 - 0.015 * zip_st
-            bm_add_ellipsoid(bm_target, (st_x, st_y, st_z), (0.034, 0.028, 0.026), u_segs=12, v_segs=8, hex_tint="#bdf5a4")
-            bm_add_ellipsoid(bm_target, (st_x * 0.88, st_y - 0.032, st_z + 0.012), (0.026, 0.024, 0.022), u_segs=10, v_segs=7, hex_tint="#8fe38e")
+                for k in range(14):
+                    t = k / 13.0
+                    # Anchored at t=0 INTO presynaptic membrane (y=-0.02), curving continuously INTO vesicle equator (t=1)!
+                    r_coil = 0.022 * (1.0 - 0.28 * zip_st) * (0.65 + 0.35 * math.sin(math.pi * t))
+                    x_curve = sx * (1.0 + 0.14 * zip_st) - side * (0.042 * (t ** 1.35))
+                    y_h = -0.015 + (0.215 * t) * (1.0 - 0.42 * zip_st)
+                    a = k * (0.76 + 0.34 * zip_st) + helix_off
+                    pts.append((x_curve + r_coil * math.cos(a), y_h, 0.008 + r_coil * math.sin(a)))
+                bm_add_tube(bm_target, pts, 0.0098, rings=8, hex_tint=snare_colors[hi])
+            st_x = sx * (1.14 - 0.12 * zip_st)
+            st_y = 0.032 - 0.022 * zip_st
+            st_z = 0.052 - 0.015 * zip_st
+            bm_add_ellipsoid(bm_target, (st_x, st_y, st_z), (0.032, 0.026, 0.024), u_segs=12, v_segs=8, hex_tint="#bdf5a4")
+            bm_add_ellipsoid(bm_target, (st_x * 0.88, st_y - 0.028, st_z + 0.010), (0.024, 0.022, 0.020), u_segs=10, v_segs=7, hex_tint="#8fe38e")
 
-    for sx in (-0.16, 0.16):
-        synaptotagmin_sites.extend([round(fx + sx * 1.12, 4), round(pre_y_bot + 0.05, 4), round(fz + 0.055, 4)])
+    for sx in (-0.155, 0.155):
+        synaptotagmin_sites.extend([round(fx + sx * 1.14, 4), round(pre_y_bot + 0.048, 4), round(fz + 0.052, 4)])
 
     bm_sn, sn_morph = build_dual_morph_coords(build_snare_mesh)
     snare_obj = create_mesh_object("SNARE_complexes", bm_sn,
@@ -2294,11 +2367,11 @@ def build_chemical_synapse():
     snare_obj.location = B((fx, pre_y_bot + 0.02, fz))
     apply_morph_target(snare_obj, "Zipper", sn_morph)
 
-    # 5. Reuptake Transporters, Globular Tetrameric Cleft Enzymes & Thin Organic Perisynaptic Astrocytic Leaf
+    # 5. Reuptake Transporters, Cryo-EM Metaball ColQ Cleft Enzymes (positioned cleanly in open bays!) & Organic Astrocytic Leaf
     bm = bmesh.new()
     for rx, rz in reuptake_sites:
         bm_add_cryo_barrel_envelope(bm, (rx, 0.255, rz), height=0.24, outer_r=0.092, inner_r=0.038,
-                                    arc=1.45 * math.pi, ang_center=-0.5 * math.pi, v_segs=8, u_segs=16,
+                                    arc=1.45 * math.pi, ang_center=-0.5 * math.pi, v_segs=10, u_segs=20,
                                     hex_outer="#967ad9", hex_inner="#c2adf7", hex_cut="#ab91eb")
     create_mesh_object("Presynaptic_reuptake_transporters", bm,
                        make_material("MatReuptake", "#a88ce6", kind="protein", rough_min=0.32, rough_max=0.46, normal_strength=0.20),
@@ -2306,23 +2379,22 @@ def build_chemical_synapse():
                        extras={"reuptake_sites": [round(v, 4) for p in reuptake_sites for v in p],
                                "pin_anchor": [-0.74, 0.28, 0.01]})
 
-    # Globular bilobed catalytic cleft hydrolase tetramers tethered by twisted triple-helix ColQ stalks
+    # Compact cryo-EM metaball-fused AChE catalytic tetramers cleanly parked in open cleft bays (ZERO balloon collision!)
     bm = bmesh.new()
-    enzyme_pos = [(-0.24, 0.01, 0.16), (0.26, 0.01, 0.13), (-0.10, 0.00, -0.14)]
+    enzyme_pos = [(-0.20, -0.01, -0.07), (0.24, -0.01, -0.08), (-0.02, 0.00, -0.25)]
     for ex, ey, ez in enzyme_pos:
-        bm_add_helix_coil(bm, (ex, post_y_top + 0.01, ez), (ex, ey - 0.02, ez),
-                          coil_r=0.007, wire_r=0.006, turns=2.5, steps=14, rings=6, hex_tint="#b56e8c")
-        for sub_ang in (0.3, 1.87, 3.44, 5.01):
-            sx_e = ex + 0.024 * math.cos(sub_ang)
-            sz_e = ez + 0.024 * math.sin(sub_ang)
-            bm_add_ellipsoid(bm, (sx_e, ey + 0.005 * math.sin(sub_ang * 2), sz_e),
-                             (0.028, 0.022, 0.025), u_segs=10, v_segs=7, noise_amp=0.14, seed=sub_ang + ex * 5,
-                             hex_tint="#eb88aa" if sub_ang < 3.0 else "#cf688d")
+        stalk = catmull_rom([(ex, post_y_top, ez), (ex + 0.008, post_y_top + 0.06, ez + 0.006), (ex, ey - 0.018, ez)], 4)
+        bm_add_tube(bm, stalk, 0.0068, rings=7, hex_tint="#a66480")
+        bm_add_cryoem_metaball(bm, [
+            {"pos": (ex + 0.020 * math.cos(sa), ey + 0.005 * math.sin(sa * 2), ez + 0.020 * math.sin(sa)), "r": 0.033}
+            for sa in (0.3, 1.87, 3.44, 5.01)
+        ] + [{"pos": (ex, ey, ez), "r": 0.027}], resolution=0.013, smooth_iters=2,
+            color_fn=lambda p, cx=ex: _lib_lerp_hex_srgb("#c7648a", "#f29ab8", min(1.0, max(0.0, (p.x - (cx - 0.035)) / 0.07))))
     create_mesh_object("Cleft_enzymes", bm,
-                       make_material("MatEnzymes", "#e37fa2", kind="protein", rough_min=0.32, rough_max=0.48, normal_strength=0.20),
+                       make_material("MatEnzymes", "#e37fa2", kind="protein", rough_min=0.32, rough_max=0.48, normal_strength=0.22),
                        "Synaptic cleft degradative enzymes", "#e37fa2", amp=0.05, freq=12.0, seed=5.8,
                        extras={"enzyme_sites": [round(v, 4) for p in enzyme_pos for v in p],
-                               "pin_anchor": [-0.24, 0.02, 0.18]})
+                               "pin_anchor": [-0.20, 0.00, -0.05]})
 
     # Thin, organic cupped Perisynaptic Astrocytic Leaf (PAP) cradling right cleft margin (ZERO pinch crease!)
     bm = bmesh.new()
@@ -2388,18 +2460,18 @@ def build_chemical_synapse():
     while z <= 0.42:
         x = -0.86 + (0.042 if row_idx % 2 else 0.0)
         while x <= 0.86:
-            if math.hypot(x, z) < 0.89 and z < 0.34 + 0.12 * abs(x):
-                rec_notch = any(z > rz - 0.02 and abs(x - rx) < 0.13 for rx, rz in receptor_sites)
+            if math.hypot(x, z) < 0.89 and z < 0.36 + 0.10 * abs(x):
+                rec_notch = any(z > rz - 0.02 and abs(x - rx) < 0.135 for rx, rz in receptor_sites)
                 if not any(math.hypot(x - rx, z - rz) < 0.165 for rx, rz in receptor_sites) and not rec_notch:
-                    if z >= 0.16 or abs(x) > 0.72:
-                        bm_add_sphere(bm, (x, post_y_top, z), 0.028, segs=9, rings=6, hex_tint="#e6c68f")
-                        bm_add_sphere(bm, (x, post_y_bot, z), 0.026, segs=9, rings=6, hex_tint="#e6c68f")
-                        bm_add_tube(bm, [(x - 0.008, post_y_top - 0.022, z), (x - 0.008, post_y_bot + 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#b3915a")
-                        bm_add_tube(bm, [(x + 0.010, post_y_top - 0.022, z), (x + 0.015, 0.5 * (post_y_top + post_y_bot), z + 0.007), (x + 0.008, post_y_bot + 0.022, z)], 0.007, rings=5, cap_start=False, cap_end=False, hex_tint="#9e7d4a")
+                    if z >= 0.26 or abs(x) > 0.78:
+                        bm_add_sphere(bm, (x, post_y_top, z), 0.027, segs=8, rings=5, hex_tint="#e6c68f")
+                        bm_add_sphere(bm, (x, post_y_bot, z), 0.026, segs=8, rings=5, hex_tint="#e6c68f")
+                        bm_add_tube(bm, [(x - 0.008, post_y_top - 0.020, z), (x - 0.008, post_y_bot + 0.020, z)], 0.0068, rings=5, cap_start=False, cap_end=False, hex_tint="#bc9860")
+                        bm_add_tube(bm, [(x + 0.009, post_y_top - 0.020, z), (x + 0.013, 0.5 * (post_y_top + post_y_bot), z + 0.005), (x + 0.008, post_y_bot + 0.020, z)], 0.0068, rings=5, cap_start=False, cap_end=False, hex_tint="#a6834e")
                     else:
                         post_gpu_lipids.extend([round(x, 4), round(post_y_top, 4), round(z, 4)])
-            x += 0.084
-        z += 0.074
+            x += 0.082
+        z += 0.072
         row_idx += 1
     create_mesh_object("Postsynaptic_membrane", bm,
                        make_material("MatPostMem", "#82bda9", kind="membrane", rough_min=0.26, rough_max=0.40, normal_strength=0.14),
@@ -2407,73 +2479,76 @@ def build_chemical_synapse():
                        extras={"post_lipid_instances": post_gpu_lipids,
                                "pin_anchor": [-0.62, post_y_top, 0.34]})
 
-    # Enriched PSD-95 scaffold + branching filamentous actin cytoskeleton + spine apparatus
+    # Sculpted PSD-95 / Shank / Homer organic sub-membrane scaffold lattice + actin cables (NO blurry disc or stray triangles!)
     bm = bmesh.new()
-    bm_add_ellipsoid(bm, (0.0, -0.32, 0.04), (0.64, 0.052, 0.44), u_segs=24, v_segs=12, noise_amp=0.12, seed=6.5, hex_tint="#6c8ba6")
+    for lz in (-0.10, 0.04, 0.16):
+        lpts = catmull_rom([(-0.56, -0.33, lz), (-0.22, -0.31, lz + 0.02), (0.02, -0.32, lz + 0.03), (0.26, -0.31, lz + 0.02), (0.56, -0.33, lz)], 5)
+        bm_add_tube(bm, lpts, lambda t: 0.018 + 0.014 * math.sin(math.pi * t), rings=9, hex_tint="#6e8fad")
     for rx, rz in receptor_sites:
-        bm_add_tube(bm, [(rx, -0.25, rz), (rx * 0.92, -0.32, rz)], 0.022, rings=8, hex_tint="#98b8d4")
+        # Clean rounded PDZ-domain docking cradle directly beneath each receptor TMD base
+        bm_add_ellipsoid(bm, (rx, -0.31, rz), (0.088, 0.036, 0.078), u_segs=14, v_segs=8, noise_amp=0.08, seed=rx * 4.0, hex_tint="#85a6c4")
+        bm_add_tube(bm, [(rx, -0.26, rz), (rx, -0.33, rz)], 0.024, rings=8, hex_tint="#9ec0de")
     for ax in (-0.34, -0.11, 0.12, 0.35):
         bm_add_tube(bm, catmull_rom([(ax, -0.34, 0.02), (ax * 0.65, -0.66, 0.0), (ax * 0.30, -1.02, -0.04)], 5), 0.013, rings=7, hex_tint="#8aaac7")
-    # Smooth ER spine apparatus folded cisternae tucked in lower spine neck
     for sy in (-0.64, -0.74):
         bm_add_organic_cisterna(bm, [(-0.18, sy, -0.10), (0.0, sy + 0.02, -0.14), (0.18, sy, -0.10)],
                                 lambda t: Vector((0, 0, 1)), half_height=0.028, thickness=0.018, end_taper=0.4,
                                 hex_tint="#7a9eb8", profile_pts=8)
     create_mesh_object("Postsynaptic_density", bm,
-                       make_material("MatPSD", "#7695b0", kind="organelle", rough_min=0.34, rough_max=0.50, normal_strength=0.26),
+                       make_material("MatPSD", "#7695b0", kind="organelle", rough_min=0.32, rough_max=0.48, normal_strength=0.26),
                        "Postsynaptic density (PSD) & actin scaffold", "#7695b0", amp=0.05, freq=12.0, seed=6.7,
                        extras={"pin_anchor": [-0.28, -0.35, 0.34]})
 
-    # 7. Authentic Tetrameric Y-Shaped Clamshell-Closing Ionotropic Receptors (NO flat celery stalks!)
+    # 7. Cohesive Sculpted Y-Shaped Cryo-EM AMPA/NMDA Tetrameric Receptors (NO floating stacked snowman pancakes!)
     for idx, (rx, rz) in enumerate(receptor_sites):
         def build_receptor_mesh(bm_target, open_st):
-            # A) 4-Subunit Transmembrane Pore Iris (TMD: y = -0.30 .. -0.11) — twists & dilates open when agonist closes LBD!
+            # A) High-res 4-Subunit Transmembrane Pore Funnel (TMD: y = -0.29 .. -0.10) — twists & dilates open!
             bm_add_cryo_barrel_envelope(
-                bm_target, (0.0, -0.205, 0.0), height=0.19, outer_r=0.082 + 0.014 * open_st,
-                inner_r=0.026 + 0.032 * open_st, arc=1.42 * math.pi, ang_center=-0.5 * math.pi,
-                v_segs=8, u_segs=18,
-                bulge_fn=lambda t: 0.94 + 0.14 * t,
-                inner_fn=lambda t: 0.75 + 0.35 * open_st,
-                hex_outer="#3ba67e", hex_inner="#7ce3ba", hex_cut="#52c498"
+                bm_target, (0.0, -0.195, 0.0), height=0.19, outer_r=0.084 + 0.014 * open_st,
+                inner_r=0.025 + 0.032 * open_st, arc=1.42 * math.pi, ang_center=-0.5 * math.pi,
+                v_segs=12, u_segs=24,
+                bulge_fn=lambda t: 0.92 + 0.22 * (t ** 1.2),
+                inner_fn=lambda t: 0.72 + 0.38 * open_st,
+                hex_outer="#36a078", hex_inner="#7ce3ba", hex_cut="#4ec296"
             )
-            # B) Twin Extracellular Bilobed Clamshell Ligand-Binding Domains (LBD) + NTD Y-Arms!
+            # B) Continuous sculpted Y-shaped LBD clamshell arms + seamless arched NTD crowns!
             for side in (-1.0, 1.0):
-                # Flexible M3-S2 coupling linker connecting LBD jaw to TMD pore helix
-                lk_bot = Vector((side * (0.056 + 0.018 * open_st), -0.115, 0.01))
-                lk_top = Vector((side * (0.072 + 0.008 * open_st), -0.055, 0.015))
-                bm_add_tube(bm_target, [lk_bot, lk_bot.lerp(lk_top, 0.5), lk_top], 0.016, rings=8, hex_tint="#4fc497")
-
-                # Lower Clamshell Lobe (D2) — tilts UP slightly when agonist docks
-                d2_pos = Vector((side * 0.088, -0.048 + 0.012 * open_st, 0.018))
-                bm_add_ellipsoid(bm_target, d2_pos, (0.048, 0.028, 0.040), u_segs=12, v_segs=8,
-                                 rot_euler=(0.0, 0.0, side * (-0.18 + 0.18 * open_st)), hex_tint="#6adba9")
-
-                # Upper Clamshell Lobe (D1) — visibly hinges DOWN onto D2 around the orthosteric agonist pocket when Open=1!
-                jaw_gap = 0.052 - 0.022 * open_st
-                d1_pos = Vector((side * (0.092 - 0.012 * open_st), -0.048 + jaw_gap, 0.018))
-                bm_add_ellipsoid(bm_target, d1_pos, (0.050, 0.030, 0.042), u_segs=12, v_segs=8,
-                                 rot_euler=(0.0, 0.0, side * (0.28 - 0.32 * open_st)), hex_tint="#9cf2cb")
-
-                # Hinge spine on outer back of clamshell connecting D2 <-> D1
-                hinge_pts = [
-                    d2_pos + Vector((side * 0.032, 0.0, -0.018)),
-                    Vector((side * 0.125, -0.048 + jaw_gap * 0.5, -0.020)),
-                    d1_pos + Vector((side * 0.028, 0.0, -0.018)),
-                ]
-                bm_add_tube(bm_target, hinge_pts, 0.016, rings=7, hex_tint="#5bc99c")
-
-                # Rounded N-Terminal Domain (NTD) crown giving the iconic Y-shaped AMPA/NMDA receptor silhouette!
-                ntd_pos = Vector((side * (0.084 - 0.010 * open_st), 0.042 - 0.012 * open_st, -0.008))
-                bm_add_ellipsoid(bm_target, ntd_pos, (0.046, 0.038, 0.038), u_segs=12, v_segs=8,
-                                 noise_amp=0.06, seed=side * 3.1, hex_tint="#85e8bd")
+                # Thick sculpted continuous outer backbone curving smoothly from TMD shoulder -> LBD hinge -> NTD apex!
+                spine_pts = catmull_rom([
+                    (side * (0.052 + 0.014 * open_st), -0.115, -0.008),
+                    (side * (0.088 + 0.004 * open_st), -0.062, -0.014),
+                    (side * (0.106 - 0.008 * open_st), -0.012 - 0.006 * open_st, -0.016),
+                    (side * (0.082 - 0.014 * open_st), 0.048 - 0.010 * open_st, -0.010),
+                    (side * (0.036 - 0.008 * open_st), 0.066 - 0.010 * open_st, -0.008),
+                ], 6)
+                bm_add_tube(
+                    bm_target, spine_pts,
+                    lambda t: 0.022 + 0.018 * math.sin(math.pi * t) + 0.012 * math.exp(-((t - 0.78) ** 2) / 0.04),
+                    rings=12,
+                    color_fn=lambda t: _lerp_hex_srgb("#3da880", "#8ef0c5", t),
+                )
+                # Lower Clamshell Cup (D2) fused smoothly onto lower arm
+                d2_pts = catmull_rom([
+                    (side * 0.096, -0.056, -0.010),
+                    (side * 0.072, -0.052 + 0.008 * open_st, 0.018),
+                    (side * 0.044, -0.044 + 0.010 * open_st, 0.024),
+                ], 5)
+                bm_add_tube(bm_target, d2_pts, lambda t: 0.024 * (1.0 - 0.25 * t), rings=10, hex_tint="#5fd4a3")
+                # Upper Clamshell Hood (D1) — visibly hinges down toward D2 when agonist binds (open_st = 1)!
+                jaw_drop = 0.020 * open_st
+                d1_pts = catmull_rom([
+                    (side * (0.100 - 0.008 * open_st), -0.004 - jaw_drop * 0.4, -0.012),
+                    (side * (0.074 - 0.006 * open_st), 0.008 - jaw_drop, 0.020),
+                    (side * (0.044 - 0.004 * open_st), -0.004 - jaw_drop * 1.15, 0.026),
+                ], 5)
+                bm_add_tube(bm_target, d1_pts, lambda t: 0.026 * (1.0 - 0.24 * t), rings=10, hex_tint="#9df2cc")
 
         bm_rec, rec_morph = build_dual_morph_coords(build_receptor_mesh)
-        # Orthosteric agonist binding cleft coordinates nestled RIGHT INSIDE the left & right D1/D2 clamshell jaws!
-        bs_l = [round(rx - 0.082, 4), -0.026, round(rz + 0.038, 4)]
-        bs_r = [round(rx + 0.082, 4), -0.026, round(rz + 0.038, 4)]
+        bs_l = [round(rx - 0.064, 4), -0.024, round(rz + 0.036, 4)]
+        bs_r = [round(rx + 0.064, 4), -0.024, round(rz + 0.036, 4)]
         rec = create_mesh_object(f"Ligand_gated_receptor_{idx}", bm_rec,
-                                 make_material(f"MatRec{idx}", "#5ad1a0", kind="protein", rough_min=0.32, rough_max=0.46, normal_strength=0.18),
-                                 "Ligand-gated ionotropic receptor", "#5ad1a0", amp=0.04, freq=10.0, seed=7.0 + idx,
+                                 make_material(f"MatRec{idx}", "#5ad1a0", kind="protein", rough_min=0.30, rough_max=0.46, normal_strength=0.22),
+                                 "Ligand-gated ionotropic receptor", "#5ad1a0", amp=0.045, freq=10.0, seed=7.0 + idx,
                                  part_id="ligand-gated-receptors",
                                  origin_offset=(rx, 0.0, rz),
                                  extras={"receptor_site": [rx, post_y_top, rz],

@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { Box3, BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  NEURON_TYPES, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  CONDUCTION_RACE_SPECS, NEURON_TYPES, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
   createHodgkinHuxleyLab, sampleElectrophysiology, sampleNeuronTypeElectrophysiology, stageIndexAt
 } from '../src/neuron-studio-data.js';
 import { structureIndex } from '../src/ap2-model-index.js';
@@ -488,4 +488,72 @@ test('all seven human neuron-type GLBs load cleanly with zero degenerate tris, v
 
   const purkComplex = sampleNeuronTypeElectrophysiology('purkinje', 0.44, 0);
   assert.ok(purkComplex.tagGlow > 0.8 && purkComplex.gCa > 0.7, 'Purkinje Complex Spike drives high dendritic Ca2+ tagGlow');
+});
+
+test('Round-2 glTF UVWave V-tags, spatial soma gradients, morph targets, and universal pharmacology', async () => {
+  const uv1Range = (mesh) => {
+    const uv1 = mesh.geometry.getAttribute('uv1');
+    let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+    for (let i = 0; i < uv1.count; i++) {
+      const u = uv1.getX(i), v = uv1.getY(i);
+      if (u < uMin) uMin = u;
+      if (u > uMax) uMax = u;
+      if (v < vMin) vMin = v;
+      if (v > vMax) vMax = v;
+    }
+    return { uMin, uMax, vMin, vMax };
+  };
+
+  // 1. glTF V-axis inversion guard + 3D morph target checks
+  const drg = await loadStudioGlb('assets/ap2-neuro/neuron-type-pseudounipolar.glb');
+  assert.ok(uv1Range(drg.meshes.get('Cell_body_Soma')).vMax < 0.25, 'DRG soma must preserve uv1.y < 0.25 silent-bypass tag');
+  assert.ok(uv1Range(drg.meshes.get('T_junction_stem')).vMax < 0.25, 'DRG T-junction stem must preserve uv1.y < 0.25 silent-bypass tag');
+  assert.ok(drg.meshes.get('Sensory_receptor_ending').morphTargetDictionary?.Compress !== undefined, 'DRG Pacinian receptor must export Compress morph target');
+
+  const pyr = await loadStudioGlb('assets/ap2-neuro/neuron-type-pyramidal.glb');
+  assert.ok(uv1Range(pyr.meshes.get('Apical_dendrite')).vMin > 0.72, 'Pyramidal apical dendrite must preserve uv1.y > 0.72 Ca2+ plateau tag');
+  assert.ok(pyr.meshes.has('Neighboring_CNS_axon'), 'Pyramidal neighboring CNS axon must be separated from active axon');
+
+  const purk = await loadStudioGlb('assets/ap2-neuro/neuron-type-purkinje.glb');
+  assert.ok(uv1Range(purk.meshes.get('Climbing_fiber')).vMin > 0.72, 'Purkinje climbing fiber must preserve uv1.y > 0.72 Ca2+ complex-spike tag');
+
+  const auto = await loadStudioGlb('assets/ap2-neuro/neuron-type-autonomic.glb');
+  assert.ok(auto.meshes.get('Smooth_muscle_effector').morphTargetDictionary?.Contract !== undefined, 'Autonomic smooth muscle must export Contract morph target');
+
+  // 2. Spatial UVWave.x gradients across somas (eliminates uniform flat-blinking somas)
+  for (const id of ['bipolar', 'anaxonic', 'pyramidal', 'purkinje', 'interneuron', 'autonomic']) {
+    const glb = await loadStudioGlb(`assets/ap2-neuro/neuron-type-${id}.glb`);
+    const r = uv1Range(glb.meshes.get('Cell_body_Soma'));
+    assert.ok(r.uMax - r.uMin >= 0.015, `${id} Cell_body_Soma must carry a spatial uv1.x gradient (span ${(r.uMax - r.uMin).toFixed(4)})`);
+  }
+
+  // 3. Universal pharmacology: TTX spares graded types, blocks spiking types; demyelination selectively blocks myelinated types
+  const peakVm = (typeId, subMode, opts) =>
+    Math.max(...Array.from({ length: 50 }, (_, i) => sampleNeuronTypeElectrophysiology(typeId, i / 49, subMode, opts).vm));
+
+  const bipGradedBase = peakVm('bipolar', 0, {});
+  const bipGradedTtx = peakVm('bipolar', 0, { drug: 'ttx' });
+  assert.ok(Math.abs(bipGradedBase - bipGradedTtx) < 2.0, 'TTX must spare graded Retinal Bipolar signaling');
+  assert.ok(Math.abs(peakVm('anaxonic', 0, {}) - peakVm('anaxonic', 0, { drug: 'ttx' })) < 2.0, 'TTX must spare graded Anaxonic signaling');
+
+  for (const spikingId of ['pseudounipolar', 'pyramidal', 'purkinje', 'interneuron', 'autonomic']) {
+    const basePeak = peakVm(spikingId, 0, {});
+    const ttxPeak = peakVm(spikingId, 0, { drug: 'ttx' });
+    assert.ok(basePeak > 0, `Expected ${spikingId} baseline to fire AP, got ${basePeak.toFixed(1)} mV`);
+    assert.ok(ttxPeak < -25, `Expected TTX to block ${spikingId} AP, got ${ttxPeak.toFixed(1)} mV`);
+  }
+
+  // Demyelination blocks myelinated DRG/Pyramidal/Purkinje while sparing unmyelinated Interneuron/Autonomic
+  const drgDemyel = sampleNeuronTypeElectrophysiology('pseudounipolar', 0.72, 0, { myelinPeel: 0.85 });
+  assert.ok(drgDemyel.demyelBlocked && drgDemyel.leakStrength > 0.5 && drgDemyel.waveU <= 0.47, 'Demyelination blocks myelinated DRG with radial leak');
+  const pyrDemyel = sampleNeuronTypeElectrophysiology('pyramidal', 0.75, 0, { condition: 'demyelinated' });
+  assert.ok(pyrDemyel.demyelBlocked && pyrDemyel.leakStrength > 0.5 && pyrDemyel.waveU <= 0.57, 'Demyelination blocks myelinated Pyramidal with radial leak');
+  assert.ok(!sampleNeuronTypeElectrophysiology('interneuron', 0.75, 0, { condition: 'demyelinated' }).demyelBlocked, 'Demyelination spares unmyelinated Interneuron');
+  assert.ok(!sampleNeuronTypeElectrophysiology('autonomic', 0.75, 0, { condition: 'demyelinated' }).demyelBlocked, 'Demyelination spares unmyelinated Autonomic C-fiber');
+
+  // Morph telemetry drivers & conduction race specs
+  assert.ok(sampleNeuronTypeElectrophysiology('pseudounipolar', 0.14, 0).pacinianCompress > 0.8, 'DRG mechanotransduction drives pacinianCompress');
+  assert.ok(sampleNeuronTypeElectrophysiology('autonomic', 0.86, 0).muscleContract > 0.6, 'Autonomic varicosity discharge drives muscleContract');
+  assert.ok(Array.isArray(CONDUCTION_RACE_SPECS) && CONDUCTION_RACE_SPECS.length >= 5, 'CONDUCTION_RACE_SPECS should define comparative neuron conduction speeds');
+  assert.ok(CONDUCTION_RACE_SPECS[0].speedMs >= 100 && CONDUCTION_RACE_SPECS.at(-1).speedMs <= 2, 'Race speeds should span >=100 m/s down to <=2 m/s C-fiber');
 });

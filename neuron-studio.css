@@ -1044,3 +1044,71 @@ body:has(#neuron-view.active) > footer {
     gap: 5px 8px;
   }
 }
+
+
+/* Round-2 Interactive Controls: Click-to-Stimulate, Spike Audio & Conduction Speed Race */
+.ns-toolbar [data-ns-stim-tool][aria-pressed="true"] {
+  background: #4e3b1b;
+  border-color: #ffcb59;
+  color: #fff3c7;
+  box-shadow: 0 0 0 1px rgba(255, 203, 89, 0.35);
+}
+.ns-toolbar [data-ns-audio][aria-pressed="true"] {
+  background: #1d443d;
+  border-color: #70e8c2;
+  color: #e6fff6;
+}
+.ns-race-wrap {
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+}
+.ns-race-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ns-race-head small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #ffd578;
+  font-weight: 600;
+}
+.ns-race-bars {
+  display: grid;
+  gap: 6px;
+}
+.ns-race-row {
+  display: grid;
+  gap: 3px;
+}
+.ns-race-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 10.5px;
+}
+.ns-race-meta strong {
+  color: #e4efe9;
+  font-weight: 600;
+}
+.ns-race-meta span {
+  color: #8ea9a4;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.ns-race-track {
+  height: 7px;
+  border-radius: 100px;
+  background: #0d1a1f;
+  border: 1px solid #23383d;
+  overflow: hidden;
+}
+.ns-race-track i {
+  display: block;
+  height: 100%;
+  border-radius: 100px;
+  transition: width 40ms linear;
+}

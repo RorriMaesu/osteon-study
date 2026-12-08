@@ -1,10 +1,49 @@
 import { courseRouteLabel } from './course-home.js';
 import { setLearningContext } from './learning-context.js';
 import {
-  NEURON_TYPES, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
+  CONDUCTION_RACE_SPECS, NEURON_TYPES, STUDIO_CONDITIONS, STUDIO_DRUGS, STUDIO_PARTS, STUDIO_SCALES, STUDIO_STAGES,
   createHodgkinHuxleyLab, getNeuronType, sampleElectrophysiology, sampleNeuronTypeElectrophysiology, stageIndexAt
 } from './neuron-studio-data.js';
 import { mountNeuronStudioScene } from './neuron-studio-scene.js';
+
+// Zero-dependency Web Audio patch-clamp spike click synthesizer (muted by default; lazy AudioContext on user click)
+function createSpikeAudioSynth() {
+  let ctx = null;
+  let lastClickMs = 0;
+  return {
+    playSpike(pitchHz = 1180, gainPeak = 0.14) {
+      if (typeof window === 'undefined') return;
+      const nowMs = performance.now();
+      if (nowMs - lastClickMs < 65) return;
+      lastClickMs = nowMs;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!ctx) ctx = new AC();
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        const t0 = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(pitchHz, t0);
+        osc.frequency.exponentialRampToValueAtTime(240, t0 + 0.014);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(gainPeak, t0 + 0.0018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.018);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.020);
+      } catch {
+        // Ignore browser autoplay restrictions gracefully
+      }
+    },
+    dispose() {
+      try { ctx?.close(); } catch { /* noop */ }
+      ctx = null;
+    }
+  };
+}
 
 const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -29,7 +68,12 @@ export function initNeuronStudio(root) {
   let lastStageIdx = -1;
   let lastFrameMs = 0;
   let rafPlay = 0;
+  let rafRace = 0;
   let keyHandler = null;
+  let audioEnabled = false;
+  let stimMode = false;
+  let prevVmForAudio = -70.0;
+  let spikeSynth = null;
 
   // 3D Structure Quiz state
   let quizActive = false;
@@ -47,6 +91,12 @@ export function initNeuronStudio(root) {
 
   function close() {
     stopPlayback();
+    cancelAnimationFrame(rafRace);
+    rafRace = 0;
+    spikeSynth?.dispose();
+    spikeSynth = null;
+    audioEnabled = false;
+    stimMode = false;
     if (keyHandler) {
       window.removeEventListener('keydown', keyHandler);
       keyHandler = null;
@@ -109,6 +159,10 @@ export function initNeuronStudio(root) {
     myelinPeel = 0;
     labMode = false;
     hhLab = createHodgkinHuxleyLab();
+    spikeSynth = createSpikeAudioSynth();
+    audioEnabled = false;
+    stimMode = false;
+    prevVmForAudio = -70.0;
     lastLabFrame = null;
     lastStageIdx = -1;
 
@@ -152,6 +206,8 @@ export function initNeuronStudio(root) {
             <label class="ns-check">
               <input type="checkbox" data-ns-follow checked> Auto-follow
             </label>
+            <button type="button" data-ns-stim-tool aria-pressed="false" title="Click directly on 3D dendrites, receptors, or climbing fiber to stimulate">⚡ Stimulate</button>
+            <button type="button" data-ns-audio aria-pressed="false" title="Toggle audible patch-clamp spike clicks">🔇 Audio</button>
             <button type="button" data-ns-reset title="Reset camera (R)">Reset view</button>
             <button type="button" data-ns-expand aria-expanded="false">Fullscreen</button>
           </div>
@@ -257,9 +313,27 @@ export function initNeuronStudio(root) {
                   <span class="ns-ion-label" data-ns-type-step-label>ACTIVE PHYSIOLOGY</span>
                   <strong data-ns-type-step-ions></strong>
                   <p class="ns-mechanism" data-ns-type-step-summary></p>
+                  <p class="ns-condition-note" data-ns-type-drug-note hidden></p>
                 </div>
                 <dl class="ns-compare-dl" data-ns-type-specs></dl>
               </article>
+
+              <details class="ns-compare-drawer">
+                <summary>⚡ Conduction Velocity Race (1-meter axon) ▾</summary>
+                <div class="ns-race-wrap">
+                  <div class="ns-race-head">
+                    <button type="button" class="ns-quiz-start" data-ns-race-btn>▶ Run Race</button>
+                    <small data-ns-race-clock>0.0 ms elapsed</small>
+                  </div>
+                  <div class="ns-race-bars" data-ns-race-bars>
+                    ${CONDUCTION_RACE_SPECS.map(r => `
+                      <div class="ns-race-row" data-ns-race-id="${r.id}">
+                        <div class="ns-race-meta"><strong>${escapeHtml(r.label)}</strong><span>${escapeHtml(r.note)}</span></div>
+                        <div class="ns-race-track"><i style="background:${r.color};width:0%"></i></div>
+                      </div>`).join('')}
+                  </div>
+                </div>
+              </details>
 
               <details class="ns-compare-drawer">
                 <summary>Compare all 8 human neuron types ▾</summary>
@@ -327,6 +401,10 @@ export function initNeuronStudio(root) {
                 <label class="ns-slider-row">
                   <span>Exploded view <output data-ns-explode-out>0%</output></span>
                   <input type="range" min="0" max="100" step="1" value="0" data-ns-explode>
+                </label>
+                <label class="ns-slider-row">
+                  <span>3D Cross-section slice <output data-ns-slice-out>Off</output></span>
+                  <input type="range" min="0" max="100" step="1" value="100" data-ns-slice>
                 </label>
               </div>
             </div>
@@ -447,9 +525,29 @@ export function initNeuronStudio(root) {
     const peelSlider = q('[data-ns-peel]');
     const xraySlider = q('[data-ns-xray]');
     const explodeSlider = q('[data-ns-explode]');
+    const sliceSlider = q('[data-ns-slice]');
     const iClampSlider = q('[data-ns-iclamp]');
+    const stimToolBtn = q('[data-ns-stim-tool]');
+    const audioBtn = q('[data-ns-audio]');
 
     const isSpecializedActive = () => activeScale === 'cell' && activeNeuronType !== 'multipolar';
+
+    function rebuildTimelineTicks() {
+      const row = q('[data-ns-tick-row]');
+      if (!row) return;
+      const stages = isSpecializedActive() ? (getNeuronType(activeNeuronType).stages || []) : STUDIO_STAGES;
+      row.innerHTML = stages.map((st, idx) => `<button type="button" data-ns-tick="${idx}" title="${escapeHtml(st.shortTitle)}">${st.num}</button>`).join('');
+      row.querySelectorAll('[data-ns-tick]').forEach(btn => {
+        btn.onclick = () => jumpToStage(Number(btn.dataset.nsTick));
+      });
+    }
+
+    function maybePlaySpikeClick(vm, isComplex = false) {
+      if (audioEnabled && prevVmForAudio < -20 && vm >= -20) {
+        spikeSynth?.playSpike(isComplex ? 1420 : 1140, isComplex ? 0.16 : 0.13);
+      }
+      prevVmForAudio = vm;
+    }
 
     function switchSidebarTab(target) {
       qa('[data-ns-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.nsTab === target)));
@@ -529,9 +627,9 @@ export function initNeuronStudio(root) {
         oscCtx.strokeStyle = '#2de0a5';
         oscCtx.stroke();
       } else {
-        const opts = { drug, myelinPeel: Math.max(myelinPeel, condition === 'demyelinated' ? 1 : 0) };
+        const opts = { drug, condition, myelinPeel: Math.max(myelinPeel, condition === 'demyelinated' ? 1 : 0) };
         const sampleAt = u => specialized
-          ? sampleNeuronTypeElectrophysiology(activeNeuronType, u, neuronSubMode)
+          ? sampleNeuronTypeElectrophysiology(activeNeuronType, u, neuronSubMode, opts)
           : sampleElectrophysiology(u, condition, opts);
 
         oscCtx.beginPath();
@@ -585,13 +683,16 @@ export function initNeuronStudio(root) {
       if (drugPill) {
         if (typeQuizActive) {
           drugPill.hidden = true;
-        } else if (specialized && state.isGraded) {
+        } else if (specialized && drug === 'ttx' && state.isGraded) {
           drugPill.hidden = false;
-          drugPill.textContent = '〰 Graded Potential (No AP)';
-        } else if (!specialized && drug !== 'none') {
+          drugPill.textContent = '〰 Graded · Spared by TTX!';
+        } else if (drug !== 'none') {
           const drugObj = STUDIO_DRUGS.find(d => d.id === drug);
           drugPill.hidden = !drugObj;
           if (drugObj) drugPill.textContent = `⚗ ${drugObj.badge}`;
+        } else if (specialized && state.isGraded) {
+          drugPill.hidden = false;
+          drugPill.textContent = '〰 Graded Potential (No AP)';
         } else {
           drugPill.hidden = true;
         }
@@ -664,6 +765,14 @@ export function initNeuronStudio(root) {
           q('[data-ns-type-step-ions]').textContent = stObj.ions;
           q('[data-ns-type-step-summary]').textContent = stObj.summary;
         }
+        const dNote = q('[data-ns-type-drug-note]');
+        if (dNote) {
+          dNote.hidden = !tState?.drugEffectNote;
+          dNote.textContent = tState?.drugEffectNote || '';
+        }
+        qa('[data-ns-tick]').forEach((btn, idx) => {
+          btn.classList.toggle('active', idx === curIdx);
+        });
       } else {
         stepsEl.hidden = true;
         ionBox.hidden = true;
@@ -778,10 +887,11 @@ export function initNeuronStudio(root) {
       const effPeel = Math.max(myelinPeel, condition === 'demyelinated' ? 1 : 0);
 
       if (isSpecializedActive()) {
-        const tState = sampleNeuronTypeElectrophysiology(activeNeuronType, t, neuronSubMode);
+        const tState = sampleNeuronTypeElectrophysiology(activeNeuronType, t, neuronSubMode, { drug, condition, myelinPeel: effPeel });
         scrub.setAttribute('aria-valuetext', `Step ${tState.stage.num}: ${tState.stage.shortTitle}`);
         updateTypePanel(tState);
         drawOscilloscope(tState);
+        if (playing) maybePlaySpikeClick(tState.vm, tState.shaderMode === 'complex_spike');
         controller?.setState(t, condition, { playing, speed, drug, myelinPeel: effPeel });
         return;
       }
@@ -789,7 +899,10 @@ export function initNeuronStudio(root) {
       const state = sampleElectrophysiology(t, condition, { drug, myelinPeel: effPeel });
       scrub.setAttribute('aria-valuetext', `Step ${state.stage.num}: ${state.stage.shortTitle}`);
       updateStageUI(state);
-      if (!labMode) drawOscilloscope(state);
+      if (!labMode) {
+        drawOscilloscope(state);
+        if (playing) maybePlaySpikeClick(state.vm, false);
+      }
       controller?.setState(t, condition, { playing, speed, drug, myelinPeel: effPeel });
     }
 
@@ -822,6 +935,7 @@ export function initNeuronStudio(root) {
       }
       if (openTypesTab) switchSidebarTab('types');
       await controller?.switchNeuronType(meta.id);
+      rebuildTimelineTicks();
       refreshScaleUI('cell');
       if (meta.id !== 'multipolar') {
         applyTime(meta.stages?.[0]?.previewAt ?? 0.14);
@@ -1034,14 +1148,62 @@ export function initNeuronStudio(root) {
       };
     });
     qa('[data-ns-tick]').forEach((btn, idx) => {
-      btn.onclick = () => {
-        if (activeNeuronType !== 'multipolar') {
-          selectNeuronType('multipolar', false).then(() => jumpToStage(idx));
-        } else {
-          jumpToStage(idx);
-        }
-      };
+      btn.onclick = () => jumpToStage(idx);
     });
+
+    // Toolbar Click-to-Stimulate & Patch-Clamp Spike Audio toggles
+    stimToolBtn.onclick = () => {
+      stimMode = !stimMode;
+      stimToolBtn.setAttribute('aria-pressed', String(stimMode));
+      stimToolBtn.textContent = stimMode ? '⚡ Stimulating (Click 3D)' : '⚡ Stimulate';
+      controller?.setStimulateMode(stimMode);
+    };
+    audioBtn.onclick = () => {
+      audioEnabled = !audioEnabled;
+      audioBtn.setAttribute('aria-pressed', String(audioEnabled));
+      audioBtn.textContent = audioEnabled ? '🔊 Audio' : '🔇 Audio';
+      if (audioEnabled) spikeSynth?.playSpike(1180, 0.12);
+    };
+
+    // Interactive 1-Meter Axon Conduction Velocity Race
+    let raceRunning = false;
+    const raceBtn = q('[data-ns-race-btn]');
+    const raceClock = q('[data-ns-race-clock]');
+    if (raceBtn) {
+      raceBtn.onclick = () => {
+        cancelAnimationFrame(rafRace);
+        raceRunning = true;
+        const startMs = performance.now();
+        const raceDurationMs = 5600; // 5.6 s display represents 140 ms real physiological time (so 100 m/s finishes at 10 ms, 0.8 m/s crawls realistically!)
+        const simSpanMs = 140;
+        const rows = qa('[data-ns-race-id]');
+        const stepRace = now => {
+          if (!raceRunning) return;
+          const elapsedFrac = Math.min(1, (now - startMs) / raceDurationMs);
+          const simMs = elapsedFrac * simSpanMs;
+          if (raceClock) raceClock.textContent = `${simMs.toFixed(1)} ms (1 m axon)`;
+          for (const row of rows) {
+            const spec = CONDUCTION_RACE_SPECS.find(s => s.id === row.dataset.nsRaceId);
+            const bar = row.querySelector('.ns-race-track i');
+            if (!spec || !bar) continue;
+            if (spec.graded) {
+              // Graded electrotonic potential decays exponentially within first few millimeters!
+              const pct = Math.min(18, 18 * Math.sin(Math.min(1, elapsedFrac * 3.5) * Math.PI * 0.5));
+              bar.style.width = `${pct.toFixed(1)}%`;
+            } else {
+              // Distance = speed (m/s) * (simMs / 1000) across a 1-meter axon!
+              const distM = spec.speedMs * (simMs / 1000);
+              const pct = Math.min(100, distM * 100);
+              bar.style.width = `${pct.toFixed(1)}%`;
+            }
+          }
+          if (elapsedFrac < 1) rafRace = requestAnimationFrame(stepRace);
+          else { raceRunning = false; raceBtn.textContent = '↻ Replay Race'; }
+        };
+        raceBtn.textContent = 'Racing…';
+        rafRace = requestAnimationFrame(stepRace);
+      };
+    }
 
     scrub.oninput = () => {
       if (labMode) setLabMode(false);
@@ -1158,6 +1320,11 @@ export function initNeuronStudio(root) {
       q('[data-ns-explode-out]').textContent = `${pct}%`;
       controller?.setExploded(pct / 100);
     };
+    sliceSlider.oninput = () => {
+      const pct = Number(sliceSlider.value);
+      q('[data-ns-slice-out]').textContent = pct >= 99 ? 'Off' : `${pct}%`;
+      controller?.setSliceDepth(pct / 100);
+    };
 
     // 3D Structure Quiz events
     q('[data-ns-quiz-toggle]').onclick = () => setQuizActive(!quizActive);
@@ -1258,6 +1425,33 @@ export function initNeuronStudio(root) {
     controller = mountNeuronStudioScene(viewport, {
       onScaleChange: scaleId => refreshScaleUI(scaleId),
       onSelectPart: partName => syncSelectedPart(partName),
+      onStimulateHit: partName => {
+        if (audioEnabled) spikeSynth?.playSpike(980, 0.10);
+        if (!isSpecializedActive()) {
+          // Flagship Multipolar: clicking dendrites/soma injects a live Hodgkin-Huxley EPSP!
+          if (!labMode) setLabMode(true);
+          if (partName === 'Upstream_presynaptic_inputs' || partName === 'Axon_initial_segment') {
+            hhLab.firePulseTrain(2, 2.2, 11.5);
+          } else {
+            hhLab.injectEpsp(16.5);
+          }
+          return;
+        }
+        // Specialized human neuron types: fire contextual biophysical stimulation right from the clicked structure!
+        if (activeNeuronType === 'purkinje') {
+          const nextSub = partName === 'Parallel_fibers' ? 1 : 0;
+          neuronSubMode = nextSub;
+          const subSel = q('[data-ns-submode]');
+          if (subSel) subSel.value = String(nextSub);
+          controller?.setNeuronSubMode(nextSub);
+          applyTime(partName === 'Climbing_fiber' ? 0.28 : 0.04);
+        } else if (activeNeuronType === 'pyramidal' && (partName === 'Basal_dendrites' || partName === 'Axon_initial_segment')) {
+          applyTime(0.32);
+        } else {
+          applyTime(0.03);
+        }
+        if (!playing) togglePlay();
+      },
       onQuizPick: () => {
         const verdict = q('[data-ns-quiz-verdict]');
         if (verdict && !verdict.textContent) {
@@ -1269,6 +1463,7 @@ export function initNeuronStudio(root) {
           lastLabFrame = hhLab.step(dtSec);
           controller?.setLabState(lastLabFrame);
           drawOscilloscope(lastLabFrame, lastLabFrame.history);
+          maybePlaySpikeClick(lastLabFrame.vm, false);
           const refEl = q('[data-ns-refractory]');
           if (refEl) refEl.textContent = lastLabFrame.refractoryState;
         }

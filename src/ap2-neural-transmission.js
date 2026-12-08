@@ -1,4 +1,4 @@
-import {Group, Mesh, MeshBasicMaterial, SphereGeometry, TorusGeometry} from 'three';
+import {Group, Mesh, MeshPhysicalMaterial, SphereGeometry, TorusGeometry} from 'three';
 
 // Coordinates match the openings, exposed axon nodes and receptor in the two
 // cellular specimens. Voltage changes are represented by light, Ca²⁺ and
@@ -34,21 +34,37 @@ export function setupNeuralMotion(panel, kind, api, surfaces, clearSelection) {
   const caption = controls.querySelector('[data-nerve-event]');
   const cues = new Group();
   api.model.add(cues);
-  const makeCue = (shape, color) => {
-    const mesh = new Mesh(shape, new MeshBasicMaterial({color}));
-    cues.add(mesh);
-    return mesh;
+  const makeCue = (shape, color, emissive, clusterCount = 0) => {
+    const mat = new MeshPhysicalMaterial({
+      color, emissive, emissiveIntensity: 1.35, roughness: 0.22, clearcoat: 0.45
+    });
+    if (!clusterCount) {
+      const mesh = new Mesh(shape, mat);
+      cues.add(mesh);
+      return mesh;
+    }
+    const g = new Group();
+    g.add(new Mesh(shape, mat));
+    const subGeom = new SphereGeometry(0.015, 10, 8);
+    for (let i = 0; i < clusterCount; i++) {
+      const a = (i / clusterCount) * Math.PI * 2;
+      const sub = new Mesh(subGeom, mat);
+      sub.position.set(Math.cos(a) * 0.032, Math.sin(a) * 0.022, Math.sin(a * 1.7) * 0.024);
+      g.add(sub);
+    }
+    cues.add(g);
+    return g;
   };
-  // Each glow circles one exposed gap, never the insulating sheath.
+  // Each luminous ring circles one exposed gap, never the insulating sheath.
   const neuron = kind === 'multipolar-neuron';
   const nodes = neuron ? [.17,.65,1.13].map(x => {
-    const ring = makeCue(new TorusGeometry(.088,.022,12,32),0xffda73);
+    const ring = makeCue(new TorusGeometry(.088,.020,12,32), 0xffe080, 0xffaa22, 0);
     ring.position.x = x;
     ring.rotation.y = Math.PI/2;
     return ring;
   }) : [];
-  const calcium = neuron ? null : makeCue(new SphereGeometry(.027,14,10),0x51cfff);
-  const transmitter = neuron ? null : makeCue(new SphereGeometry(.022,14,10),0xffcc67);
+  const calcium = neuron ? null : makeCue(new SphereGeometry(.027,14,10), 0x60d8ff, 0x2095ff, 3);
+  const transmitter = neuron ? null : makeCue(new SphereGeometry(.022,14,10), 0xffc867, 0xff8028, 4);
   const byLabel = new Map([...surfaces.keys()].map(mesh => [mesh.userData.teachingLabel, mesh]));
   const restore = () => {
     for (const mesh of byLabel.values()) {
@@ -62,16 +78,30 @@ export function setupNeuralMotion(panel, kind, api, surfaces, clearSelection) {
     const index = Math.floor(phase), local = phase-index;
     const [label, description] = stages[index];
     restore();
-    // The three spatially distinct node glows show the order of regeneration.
+    // Smoothly pulsing emissive highlight + nodal ring breathe
     if (!(neuron && index === 3)) {
-      for (const material of [].concat(byLabel.get(label).material)) material.emissive.setHex(0x8e5d12);
+      const pulse = 0.55 + 0.45 * Math.sin(local * Math.PI);
+      for (const material of [].concat(byLabel.get(label).material)) {
+        material.emissive.setHex(0xb87818);
+        if ('emissiveIntensity' in material) material.emissiveIntensity = pulse;
+      }
     }
-    nodes.forEach((node,i) => { node.visible = index === 3 && i === Math.floor(local*nodes.length); });
+    nodes.forEach((node,i) => {
+      const on = index === 3 && i === Math.floor(local*nodes.length);
+      node.visible = on;
+      if (on) {
+        const subLoc = (local * nodes.length) - i;
+        const sc = 0.92 + 0.24 * Math.sin(subLoc * Math.PI);
+        node.scale.set(sc, sc, sc);
+      }
+    });
     if (!neuron) {
       byLabel.get('Neurotransmitter').visible = false;
       calcium.visible = index === 1;
       calcium.position.set(-.34, -.08 + .46*local, .23);
+      calcium.rotation.y = local * Math.PI * 2;
       transmitter.visible = index === 2 || index === 3;
+      transmitter.rotation.y = local * Math.PI * 2.5;
       if (index === 2) transmitter.position.set(.10,.24-.13*local,.21);
       if (index === 3) {
         // Bind the external receptor domain, beside the pore, rather than
