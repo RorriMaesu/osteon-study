@@ -16,6 +16,7 @@ import {springScopes,makeSpringMock} from './term-mock-spring.js';
 import {rememberAP3Route} from './course-home.js';
 import {setTutorAssessmentMode,setLearningContext} from './learning-context.js';
 import {expectedAnswer,displayAnswer} from './ap3-assessment.js';
+import {audiobookButtonHTML} from './audiobook-catalog.js';
 
 const sections=new Map(chapters.flatMap(ch=>ch.sections.map(s=>[s.id,s])));
 const byChapter=new Map(chapters.map(ch=>[String(ch.id),ch]));
@@ -49,12 +50,12 @@ export function initAP3({root,escape:e,toast}){
   function home(){
     const resume=store.read('last')?.route, draft=latestSpringDraft(store);
     page(hero('Spring · BI 233Z','Anatomy & Physiology III','Chapters 21–28 of OpenStax Anatomy and Physiology 2e.')+
-      '<div class="course-actions">'+(draft?link(draft.route,'Resume '+draft.label,true):'')+(resume?link(resume,'Continue studying',!draft):link('ap3-lesson-21.1','Start the lymphatic system',!draft))+link('ap3-search','Search spring resources')+link('atlas','Shared 3D Atlas')+'</div>'+
+      '<div class="course-actions">'+(draft?link(draft.route,'Resume '+draft.label,true):'')+(resume?link(resume,'Continue studying',!draft):link('ap3-lesson-21.1','Start the lymphatic system',!draft))+audiobookButtonHTML({course:3,label:'A&P III audiobooks',escape:e})+link('ap3-search','Search spring resources')+link('atlas','Shared 3D Atlas')+'</div>'+
       '<div class="ap2-unit-grid">'+units.map(([name,ids])=>'<article class="course-card"><h2>'+e(name)+'</h2>'+chapterList(ids)+'</article>').join('')+'</div>');
   }
   function chapter(ch){
     page(hero('A&P III · Chapter '+ch.id,ch.title)+
-      '<div class="course-actions">'+link('ap3-lesson-'+(ch.sections.find(s=>!studied(s.id))||ch.sections[0]).id,'Continue chapter',true)+link('ap3-lab-'+ch.id,'Physiology lab')+link('ap3-models/'+ch.id,'Interactive 3D models')+link('ap3-exams/'+ch.id,'Chapter exam & practical')+'</div>'+
+      '<div class="course-actions">'+link('ap3-lesson-'+(ch.sections.find(s=>!studied(s.id))||ch.sections[0]).id,'Continue chapter',true)+audiobookButtonHTML({chapter:ch.id,label:'Play Chapter '+ch.id+' audiobook',escape:e})+link('ap3-lab-'+ch.id,'Physiology lab')+link('ap3-models/'+ch.id,'Interactive 3D models')+link('ap3-exams/'+ch.id,'Chapter exam & practical')+'</div>'+
       '<section class="course-card"><h2>Lessons</h2><div class="ap2-chapter-list">'+ch.sections.map(s=>'<a href="#ap3-lesson-'+s.id+'"><b>'+s.id+'</b><span>'+e(s.title)+'<small>'+e(s.objective)+'</small></span><span>'+ (studied(s.id)?'✓':'→')+'</span></a>').join('')+'</div></section>');
   }
   function lesson(s,tab='read',figure){
@@ -64,6 +65,7 @@ export function initAP3({root,escape:e,toast}){
       hero('OpenStax §'+s.id,s.title,s.objective)+
       '<nav class="ap2-tabs" aria-label="Lesson activities">'+[['read','Study'],['figures','Textbook figures'],['check','Check recall']].map(([id,label])=>'<a '+(tab===id?'aria-current="page"':'')+' href="#'+base+(id==='read'?'':'/'+id)+'">'+label+'</a>').join('')+'</nav>'+
       '<section class="course-card ap2-lesson-body" data-lesson></section><div class="ap2-lesson-footer"><button data-mark aria-pressed="'+studied(s.id)+'">'+(studied(s.id)?'✓ Studied':'Mark studied')+'</button>'+
+      audiobookButtonHTML({section:s.id,compact:true,escape:e})+
       '<a href="'+e(s.source)+'" target="_blank" rel="noreferrer">OpenStax §'+s.id+' ↗</a><button data-tutor>Ask the tutor</button>'+
       (ch.sections.indexOf(s)<ch.sections.length-1?link('ap3-lesson-'+ch.sections[ch.sections.indexOf(s)+1].id,'Next section →'):link('ap3-exams/'+ch.id,'Chapter exam →'))+'</div>');
     const body=root.querySelector('[data-lesson]');
@@ -82,6 +84,7 @@ export function initAP3({root,escape:e,toast}){
       const task=labRoute(recommendation.chapter||ch.id,recommendation.activity,recommendation.settings,s.id);
       const model=specimens.find(v=>v.id===recommendation.model);
       body.innerHTML='<div class="course-actions spring-start">'+link(task,(recommendation.related?'Related practice · ':'')+recommendation.label,true)+
+        audiobookButtonHTML({section:s.id,compact:true,escape:e})+
         (model?link('ap3-specimen-'+model.id,model.title+' · 3D'):link('ap3-models/'+ch.id,'Explore this chapter in 3D'))+
         (['21.1','23.7','24.3'].includes(s.id)?link(labRoute(23,5,{},s.id),'Track one dietary lipid across three chapters'):'')+
         (s.id==='27.2'?link(labRoute(27,4,{},s.id),'Trace the two meiotic arrests'):'')+

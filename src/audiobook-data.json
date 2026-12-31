@@ -1,0 +1,1161 @@
+{
+  "playlistId": "PLFdDk-4TwWYY",
+  "playlistTitle": "OpenStax Anatomy & Physiology 2e — Full Audiobook + Synced Diagrams",
+  "channelName": "Libre Stacks",
+  "sourceAttribution": "OpenStax Anatomy and Physiology 2e (CC BY-NC-SA 4.0) · Access for free at openstax.org",
+  "chapters": [
+    {
+      "chapter": 1,
+      "course": 1,
+      "title": "An Introduction to the Human Body",
+      "videoId": "SpUMKsKZ7S0",
+      "durationSec": 3912,
+      "durationLabel": "1h 05m",
+      "sections": [
+        {
+          "id": "1.1",
+          "title": "Overview of Anatomy and Physiology",
+          "startSec": 133
+        },
+        {
+          "id": "1.2",
+          "title": "Structural Organization of the Human Body",
+          "startSec": 464
+        },
+        {
+          "id": "1.3",
+          "title": "Functions of Human Life",
+          "startSec": 720
+        },
+        {
+          "id": "1.4",
+          "title": "Requirements for Human Life",
+          "startSec": 1109
+        },
+        {
+          "id": "1.5",
+          "title": "Homeostasis",
+          "startSec": 1856
+        },
+        {
+          "id": "1.6",
+          "title": "Anatomical Terminology",
+          "startSec": 2329
+        },
+        {
+          "id": "1.7",
+          "title": "Medical Imaging",
+          "startSec": 3030
+        }
+      ],
+      "reviewStartSec": 3608
+    },
+    {
+      "chapter": 2,
+      "course": 1,
+      "title": "The Chemical Level of Organization",
+      "videoId": "AXyvzwdQh-Q",
+      "durationSec": 6124,
+      "durationLabel": "1h 42m",
+      "sections": [
+        {
+          "id": "2.1",
+          "title": "Elements and Atoms: The Building Blocks of Matter",
+          "startSec": 143
+        },
+        {
+          "id": "2.2",
+          "title": "Chemical Bonds",
+          "startSec": 1153
+        },
+        {
+          "id": "2.3",
+          "title": "Chemical Reactions",
+          "startSec": 1870
+        },
+        {
+          "id": "2.4",
+          "title": "Inorganic Compounds Essential to Human Functioning",
+          "startSec": 2630
+        },
+        {
+          "id": "2.5",
+          "title": "Organic Compounds Essential to Human Functioning",
+          "startSec": 3734
+        }
+      ],
+      "reviewStartSec": 5629
+    },
+    {
+      "chapter": 3,
+      "course": 1,
+      "title": "The Cellular Level of Organization",
+      "videoId": "74mZnJOe4Hc",
+      "durationSec": 6090,
+      "durationLabel": "1h 41m",
+      "sections": [
+        {
+          "id": "3.1",
+          "title": "The Cell Membrane",
+          "startSec": 252
+        },
+        {
+          "id": "3.2",
+          "title": "The Cytoplasm and Cellular Organelles",
+          "startSec": 1813
+        },
+        {
+          "id": "3.3",
+          "title": "The Nucleus and DNA Replication",
+          "startSec": 2924
+        },
+        {
+          "id": "3.4",
+          "title": "Protein Synthesis",
+          "startSec": 3422
+        },
+        {
+          "id": "3.5",
+          "title": "Cell Growth and Division",
+          "startSec": 4118
+        },
+        {
+          "id": "3.6",
+          "title": "Cellular Differentiation",
+          "startSec": 5106
+        }
+      ],
+      "reviewStartSec": 5558
+    },
+    {
+      "chapter": 4,
+      "course": 1,
+      "title": "The Tissue Level of Organization",
+      "videoId": "YU4Izi0u_bg",
+      "durationSec": 4493,
+      "durationLabel": "1h 14m",
+      "sections": [
+        {
+          "id": "4.1",
+          "title": "Types of Tissues",
+          "startSec": 108
+        },
+        {
+          "id": "4.2",
+          "title": "Epithelial Tissue",
+          "startSec": 546
+        },
+        {
+          "id": "4.3",
+          "title": "Connective Tissue Supports and Protects",
+          "startSec": 1625
+        },
+        {
+          "id": "4.4",
+          "title": "Muscle Tissue and Motion",
+          "startSec": 2868
+        },
+        {
+          "id": "4.5",
+          "title": "Nervous Tissue Mediates Perception and Response",
+          "startSec": 3109
+        },
+        {
+          "id": "4.6",
+          "title": "Tissue Injury and Aging",
+          "startSec": 3291
+        }
+      ],
+      "reviewStartSec": 3941
+    },
+    {
+      "chapter": 5,
+      "course": 1,
+      "title": "The Integumentary System",
+      "videoId": "9kUvtKGRXes",
+      "durationSec": 3674,
+      "durationLabel": "1h 01m",
+      "sections": [
+        {
+          "id": "5.1",
+          "title": "Layers of the Skin",
+          "startSec": 103
+        },
+        {
+          "id": "5.2",
+          "title": "Accessory Structures of the Skin",
+          "startSec": 1201
+        },
+        {
+          "id": "5.3",
+          "title": "Functions of the Integumentary System",
+          "startSec": 1849
+        },
+        {
+          "id": "5.4",
+          "title": "Diseases, Disorders, and Injuries of the Integumentary System",
+          "startSec": 2425
+        }
+      ],
+      "reviewStartSec": 3406
+    },
+    {
+      "chapter": 6,
+      "course": 1,
+      "title": "Bone Tissue and the Skeletal System",
+      "videoId": "30jjhHl6Dvw",
+      "durationSec": 3745,
+      "durationLabel": "1h 02m",
+      "sections": [
+        {
+          "id": "6.1",
+          "title": "The Functions of the Skeletal System",
+          "startSec": 78
+        },
+        {
+          "id": "6.2",
+          "title": "Bone Classification",
+          "startSec": 395
+        },
+        {
+          "id": "6.3",
+          "title": "Bone Structure",
+          "startSec": 634
+        },
+        {
+          "id": "6.4",
+          "title": "Bone Formation and Development",
+          "startSec": 1457
+        },
+        {
+          "id": "6.5",
+          "title": "Fractures: Bone Repair",
+          "startSec": 2208
+        },
+        {
+          "id": "6.6",
+          "title": "Exercise, Nutrition, Hormones, and Bone Tissue",
+          "startSec": 2410
+        },
+        {
+          "id": "6.7",
+          "title": "Calcium Homeostasis: Interactions of the Skeletal System and Other Organ Systems",
+          "startSec": 3140
+        }
+      ],
+      "reviewStartSec": 3357
+    },
+    {
+      "chapter": 7,
+      "course": 1,
+      "title": "Axial Skeleton",
+      "videoId": "xM5fEboNh-M",
+      "durationSec": 5863,
+      "durationLabel": "1h 37m",
+      "sections": [
+        {
+          "id": "7.1",
+          "title": "Divisions of the Skeletal System",
+          "startSec": 196
+        },
+        {
+          "id": "7.2",
+          "title": "The Skull",
+          "startSec": 396
+        },
+        {
+          "id": "7.3",
+          "title": "The Vertebral Column",
+          "startSec": 2863
+        },
+        {
+          "id": "7.4",
+          "title": "The Thoracic Cage",
+          "startSec": 4303
+        },
+        {
+          "id": "7.5",
+          "title": "Embryonic Development of the Axial Skeleton",
+          "startSec": 4593
+        }
+      ],
+      "reviewStartSec": 5063
+    },
+    {
+      "chapter": 8,
+      "course": 1,
+      "title": "The Appendicular Skeleton",
+      "videoId": "Pov9rjebTOE",
+      "durationSec": 5152,
+      "durationLabel": "1h 25m",
+      "sections": [
+        {
+          "id": "8.1",
+          "title": "The Pectoral Girdle",
+          "startSec": 118
+        },
+        {
+          "id": "8.2",
+          "title": "Bones of the Upper Limb",
+          "startSec": 702
+        },
+        {
+          "id": "8.3",
+          "title": "The Pelvic Girdle and Pelvis",
+          "startSec": 1682
+        },
+        {
+          "id": "8.4",
+          "title": "Bones of the Lower Limb",
+          "startSec": 2565
+        },
+        {
+          "id": "8.5",
+          "title": "Development of the Appendicular Skeleton",
+          "startSec": 3696
+        }
+      ],
+      "reviewStartSec": 4295
+    },
+    {
+      "chapter": 9,
+      "course": 1,
+      "title": "Joints",
+      "videoId": "ZqymzZVogGo",
+      "durationSec": 6176,
+      "durationLabel": "1h 42m",
+      "sections": [
+        {
+          "id": "9.1",
+          "title": "Classification of Joints",
+          "startSec": 198
+        },
+        {
+          "id": "9.2",
+          "title": "Fibrous Joints",
+          "startSec": 587
+        },
+        {
+          "id": "9.3",
+          "title": "Cartilaginous Joints",
+          "startSec": 976
+        },
+        {
+          "id": "9.4",
+          "title": "Synovial Joints",
+          "startSec": 1287
+        },
+        {
+          "id": "9.5",
+          "title": "Types of Body Movements",
+          "startSec": 2462
+        },
+        {
+          "id": "9.6",
+          "title": "Anatomy of Selected Synovial Joints",
+          "startSec": 3258
+        },
+        {
+          "id": "9.7",
+          "title": "Development of Joints",
+          "startSec": 4934
+        }
+      ],
+      "reviewStartSec": 5117
+    },
+    {
+      "chapter": 10,
+      "course": 1,
+      "title": "Muscle Tissue",
+      "videoId": "Q3VWUxxfUzs",
+      "durationSec": 5518,
+      "durationLabel": "1h 31m",
+      "sections": [
+        {
+          "id": "10.1",
+          "title": "Overview of Muscle Tissues",
+          "startSec": 82
+        },
+        {
+          "id": "10.2",
+          "title": "Skeletal Muscle",
+          "startSec": 299
+        },
+        {
+          "id": "10.3",
+          "title": "Muscle Fiber Contraction and Relaxation",
+          "startSec": 1103
+        },
+        {
+          "id": "10.4",
+          "title": "Nervous System Control of Muscle Tension",
+          "startSec": 2115
+        },
+        {
+          "id": "10.5",
+          "title": "Types of Muscle Fibers",
+          "startSec": 2952
+        },
+        {
+          "id": "10.6",
+          "title": "Exercise and Muscle Performance",
+          "startSec": 3261
+        },
+        {
+          "id": "10.7",
+          "title": "Cardiac Muscle Tissue",
+          "startSec": 3878
+        },
+        {
+          "id": "10.8",
+          "title": "Smooth Muscle",
+          "startSec": 4100
+        },
+        {
+          "id": "10.9",
+          "title": "Development and Regeneration of Muscle Tissue",
+          "startSec": 4602
+        }
+      ],
+      "reviewStartSec": 4955
+    },
+    {
+      "chapter": 11,
+      "course": 1,
+      "title": "The Muscular System",
+      "videoId": "XE3X9Dwdv8M",
+      "durationSec": 4142,
+      "durationLabel": "1h 09m",
+      "sections": [
+        {
+          "id": "11.1",
+          "title": "Interactions of Skeletal Muscles, Their Fascicle Arrangement, and Their Lever Systems",
+          "startSec": 104
+        },
+        {
+          "id": "11.2",
+          "title": "Naming Skeletal Muscles",
+          "startSec": 792
+        },
+        {
+          "id": "11.3",
+          "title": "Axial Muscles of the Head, Neck, and Back",
+          "startSec": 1050
+        },
+        {
+          "id": "11.4",
+          "title": "Axial Muscles of the Abdominal Wall, and Thorax",
+          "startSec": 1838
+        },
+        {
+          "id": "11.5",
+          "title": "Muscles of the Pectoral Girdle and Upper Limbs",
+          "startSec": 2457
+        },
+        {
+          "id": "11.6",
+          "title": "Appendicular Muscles of the Pelvic Girdle and Lower Limbs",
+          "startSec": 3034
+        }
+      ],
+      "reviewStartSec": 3503
+    },
+    {
+      "chapter": 12,
+      "course": 2,
+      "title": "The Nervous System and Nervous Tissue",
+      "videoId": "8RwmxqUdAaw",
+      "durationSec": 5986,
+      "durationLabel": "1h 39m",
+      "sections": [
+        {
+          "id": "12.1",
+          "title": "Basic Structure and Function of the Nervous System",
+          "startSec": 139
+        },
+        {
+          "id": "12.2",
+          "title": "Nervous Tissue",
+          "startSec": 1218
+        },
+        {
+          "id": "12.3",
+          "title": "The Function of Nervous Tissue",
+          "startSec": 2392
+        },
+        {
+          "id": "12.4",
+          "title": "The Action Potential",
+          "startSec": 2832
+        },
+        {
+          "id": "12.5",
+          "title": "Communication Between Neurons",
+          "startSec": 4239
+        }
+      ],
+      "reviewStartSec": 5370
+    },
+    {
+      "chapter": 13,
+      "course": 2,
+      "title": "Anatomy of the Nervous System",
+      "videoId": "bDz4zqymZ8M",
+      "durationSec": 5840,
+      "durationLabel": "1h 37m",
+      "sections": [
+        {
+          "id": "13.1",
+          "title": "The Embryologic Perspective",
+          "startSec": 128
+        },
+        {
+          "id": "13.2",
+          "title": "The Central Nervous System",
+          "startSec": 1057
+        },
+        {
+          "id": "13.3",
+          "title": "Circulation and the Central Nervous System",
+          "startSec": 2860
+        },
+        {
+          "id": "13.4",
+          "title": "The Peripheral Nervous System",
+          "startSec": 4034
+        }
+      ],
+      "reviewStartSec": 5364
+    },
+    {
+      "chapter": 14,
+      "course": 2,
+      "title": "The Somatic Nervous System",
+      "videoId": "IpndTlUhoCI",
+      "durationSec": 6687,
+      "durationLabel": "1h 51m",
+      "sections": [
+        {
+          "id": "14.1",
+          "title": "Sensory Perception",
+          "startSec": 244
+        },
+        {
+          "id": "14.2",
+          "title": "Central Processing",
+          "startSec": 3217
+        },
+        {
+          "id": "14.3",
+          "title": "Motor Responses",
+          "startSec": 4848
+        }
+      ],
+      "reviewStartSec": 6183
+    },
+    {
+      "chapter": 15,
+      "course": 2,
+      "title": "The Autonomic Nervous System",
+      "videoId": "B4j5vBeXMss",
+      "durationSec": 4720,
+      "durationLabel": "1h 18m",
+      "sections": [
+        {
+          "id": "15.1",
+          "title": "Divisions of the Autonomic Nervous System",
+          "startSec": 205
+        },
+        {
+          "id": "15.2",
+          "title": "Autonomic Reflexes and Homeostasis",
+          "startSec": 1493
+        },
+        {
+          "id": "15.3",
+          "title": "Central Control",
+          "startSec": 2727
+        },
+        {
+          "id": "15.4",
+          "title": "Drugs that Affect the Autonomic System",
+          "startSec": 3222
+        }
+      ],
+      "reviewStartSec": 4094
+    },
+    {
+      "chapter": 16,
+      "course": 2,
+      "title": "The Neurological Exam",
+      "videoId": "qxBeTrtRLk8",
+      "durationSec": 6494,
+      "durationLabel": "1h 48m",
+      "sections": [
+        {
+          "id": "16.1",
+          "title": "Overview of the Neurological Exam",
+          "startSec": 250
+        },
+        {
+          "id": "16.2",
+          "title": "The Mental Status Exam",
+          "startSec": 912
+        },
+        {
+          "id": "16.3",
+          "title": "The Cranial Nerve Exam",
+          "startSec": 2322
+        },
+        {
+          "id": "16.4",
+          "title": "The Sensory and Motor Exams",
+          "startSec": 4011
+        },
+        {
+          "id": "16.5",
+          "title": "The Coordination and Gait Exams",
+          "startSec": 5111
+        }
+      ],
+      "reviewStartSec": 5943
+    },
+    {
+      "chapter": 17,
+      "course": 2,
+      "title": "The Endocrine System",
+      "videoId": "J1Kuvs1XpGQ",
+      "durationSec": 7277,
+      "durationLabel": "2h 01m",
+      "sections": [
+        {
+          "id": "17.1",
+          "title": "An Overview of the Endocrine System",
+          "startSec": 92
+        },
+        {
+          "id": "17.2",
+          "title": "Hormones",
+          "startSec": 655
+        },
+        {
+          "id": "17.3",
+          "title": "The Pituitary Gland and Hypothalamus",
+          "startSec": 1955
+        },
+        {
+          "id": "17.4",
+          "title": "The Thyroid Gland",
+          "startSec": 3027
+        },
+        {
+          "id": "17.5",
+          "title": "The Parathyroid Glands",
+          "startSec": 3724
+        },
+        {
+          "id": "17.6",
+          "title": "The Adrenal Glands",
+          "startSec": 3936
+        },
+        {
+          "id": "17.7",
+          "title": "The Pineal Gland",
+          "startSec": 4755
+        },
+        {
+          "id": "17.8",
+          "title": "Gonadal and Placental Hormones",
+          "startSec": 4898
+        },
+        {
+          "id": "17.9",
+          "title": "The Endocrine Pancreas",
+          "startSec": 5198
+        },
+        {
+          "id": "17.10",
+          "title": "Organs with Secondary Endocrine Functions",
+          "startSec": 5910
+        },
+        {
+          "id": "17.11",
+          "title": "Development and Aging of the Endocrine System",
+          "startSec": 6399
+        }
+      ],
+      "reviewStartSec": 6656
+    },
+    {
+      "chapter": 18,
+      "course": 2,
+      "title": "The Cardiovascular System Blood",
+      "videoId": "4rS6BHoHHIY",
+      "durationSec": 6160,
+      "durationLabel": "1h 42m",
+      "sections": [
+        {
+          "id": "18.1",
+          "title": "An Overview of Blood",
+          "startSec": 82
+        },
+        {
+          "id": "18.2",
+          "title": "Production of the Formed Elements",
+          "startSec": 906
+        },
+        {
+          "id": "18.3",
+          "title": "Erythrocytes",
+          "startSec": 1633
+        },
+        {
+          "id": "18.4",
+          "title": "Leukocytes and Platelets",
+          "startSec": 2926
+        },
+        {
+          "id": "18.5",
+          "title": "Hemostasis",
+          "startSec": 3950
+        },
+        {
+          "id": "18.6",
+          "title": "Blood Typing",
+          "startSec": 4957
+        }
+      ],
+      "reviewStartSec": 5740
+    },
+    {
+      "chapter": 19,
+      "course": 2,
+      "title": "The Cardiovascular System The Heart",
+      "videoId": "DDRxXkzTATo",
+      "durationSec": 8707,
+      "durationLabel": "2h 25m",
+      "sections": [
+        {
+          "id": "19.1",
+          "title": "Heart Anatomy",
+          "startSec": 110
+        },
+        {
+          "id": "19.2",
+          "title": "Cardiac Muscle and Electrical Activity",
+          "startSec": 3406
+        },
+        {
+          "id": "19.3",
+          "title": "Cardiac Cycle",
+          "startSec": 5222
+        },
+        {
+          "id": "19.4",
+          "title": "Cardiac Physiology",
+          "startSec": 5873
+        },
+        {
+          "id": "19.5",
+          "title": "Development of the Heart",
+          "startSec": 8035
+        }
+      ],
+      "reviewStartSec": 8240
+    },
+    {
+      "chapter": 20,
+      "course": 2,
+      "title": "The Cardiovascular System Blood Vessels and Circulation",
+      "videoId": "XCwFjAPh4Nk",
+      "durationSec": 9852,
+      "durationLabel": "2h 44m",
+      "sections": [
+        {
+          "id": "20.1",
+          "title": "Structure and Function of Blood Vessels",
+          "startSec": 96
+        },
+        {
+          "id": "20.2",
+          "title": "Blood Flow, Blood Pressure, and Resistance",
+          "startSec": 1880
+        },
+        {
+          "id": "20.3",
+          "title": "Capillary Exchange",
+          "startSec": 3760
+        },
+        {
+          "id": "20.4",
+          "title": "Homeostatic Regulation of the Vascular System",
+          "startSec": 4300
+        },
+        {
+          "id": "20.5",
+          "title": "Circulatory Pathways",
+          "startSec": 6054
+        },
+        {
+          "id": "20.6",
+          "title": "Development of Blood Vessels and Fetal Circulation",
+          "startSec": 9045
+        }
+      ],
+      "reviewStartSec": 9394
+    },
+    {
+      "chapter": 21,
+      "course": 3,
+      "title": "The Lymphatic and Immune System",
+      "videoId": "qXBhzTL2eL4",
+      "durationSec": 7801,
+      "durationLabel": "2h 10m",
+      "sections": [
+        {
+          "id": "21.1",
+          "title": "Anatomy of the Lymphatic and Immune Systems",
+          "startSec": 179
+        },
+        {
+          "id": "21.2",
+          "title": "Barrier Defenses and the Innate Immune Response",
+          "startSec": 1660
+        },
+        {
+          "id": "21.3",
+          "title": "The Adaptive Immune Response: T lymphocytes and Their Functional Types",
+          "startSec": 2823
+        },
+        {
+          "id": "21.4",
+          "title": "The Adaptive Immune Response: B-lymphocytes and Antibodies",
+          "startSec": 4110
+        },
+        {
+          "id": "21.5",
+          "title": "The Immune Response against Pathogens",
+          "startSec": 5056
+        },
+        {
+          "id": "21.6",
+          "title": "Diseases Associated with Depressed or Overactive Immune Responses",
+          "startSec": 5759
+        },
+        {
+          "id": "21.7",
+          "title": "Transplantation and Cancer Immunology",
+          "startSec": 6600
+        }
+      ],
+      "reviewStartSec": 7442
+    },
+    {
+      "chapter": 22,
+      "course": 3,
+      "title": "The Respiratory System",
+      "videoId": "5Gy4sN5WOPU",
+      "durationSec": 7334,
+      "durationLabel": "2h 02m",
+      "sections": [
+        {
+          "id": "22.1",
+          "title": "Organs and Structures of the Respiratory System",
+          "startSec": 139
+        },
+        {
+          "id": "22.2",
+          "title": "The Lungs",
+          "startSec": 1301
+        },
+        {
+          "id": "22.3",
+          "title": "The Process of Breathing",
+          "startSec": 1806
+        },
+        {
+          "id": "22.4",
+          "title": "Gas Exchange",
+          "startSec": 3421
+        },
+        {
+          "id": "22.5",
+          "title": "Transport of Gases",
+          "startSec": 4427
+        },
+        {
+          "id": "22.6",
+          "title": "Modifications in Respiratory Functions",
+          "startSec": 5319
+        },
+        {
+          "id": "22.7",
+          "title": "Embryonic Development of the Respiratory System",
+          "startSec": 5848
+        }
+      ],
+      "reviewStartSec": 6355
+    },
+    {
+      "chapter": 23,
+      "course": 3,
+      "title": "The Digestive System",
+      "videoId": "9mZaYNbcSe8",
+      "durationSec": 8476,
+      "durationLabel": "2h 21m",
+      "sections": [
+        {
+          "id": "23.1",
+          "title": "Overview of the Digestive System",
+          "startSec": 99
+        },
+        {
+          "id": "23.2",
+          "title": "Digestive System Processes and Regulation",
+          "startSec": 1084
+        },
+        {
+          "id": "23.3",
+          "title": "The Mouth, Pharynx, and Esophagus",
+          "startSec": 1697
+        },
+        {
+          "id": "23.4",
+          "title": "The Stomach",
+          "startSec": 3259
+        },
+        {
+          "id": "23.5",
+          "title": "The Small and Large Intestines",
+          "startSec": 4232
+        },
+        {
+          "id": "23.6",
+          "title": "Accessory Organs in Digestion: The Liver, Pancreas, and Gallbladder",
+          "startSec": 6129
+        },
+        {
+          "id": "23.7",
+          "title": "Chemical Digestion and Absorption: A Closer Look",
+          "startSec": 6971
+        }
+      ],
+      "reviewStartSec": 8078
+    },
+    {
+      "chapter": 24,
+      "course": 3,
+      "title": "Metabolism and Nutrition",
+      "videoId": "l2fPODFHvqE",
+      "durationSec": 5444,
+      "durationLabel": "1h 30m",
+      "sections": [
+        {
+          "id": "24.1",
+          "title": "Overview of Metabolic Reactions",
+          "startSec": 166
+        },
+        {
+          "id": "24.2",
+          "title": "Carbohydrate Metabolism",
+          "startSec": 939
+        },
+        {
+          "id": "24.3",
+          "title": "Lipid Metabolism",
+          "startSec": 2309
+        },
+        {
+          "id": "24.4",
+          "title": "Protein Metabolism",
+          "startSec": 2849
+        },
+        {
+          "id": "24.5",
+          "title": "Metabolic States of the Body",
+          "startSec": 3363
+        },
+        {
+          "id": "24.6",
+          "title": "Energy and Heat Balance",
+          "startSec": 3785
+        },
+        {
+          "id": "24.7",
+          "title": "Nutrition and Diet",
+          "startSec": 4103
+        }
+      ],
+      "reviewStartSec": 4790
+    },
+    {
+      "chapter": 25,
+      "course": 3,
+      "title": "The Urinary System",
+      "videoId": "L6l3QnVKNhU",
+      "durationSec": 7638,
+      "durationLabel": "2h 07m",
+      "sections": [
+        {
+          "id": "25.1",
+          "title": "Physical Characteristics of Urine",
+          "startSec": 190
+        },
+        {
+          "id": "25.2",
+          "title": "Gross Anatomy of Urine Transport",
+          "startSec": 741
+        },
+        {
+          "id": "25.3",
+          "title": "Gross Anatomy of the Kidney",
+          "startSec": 1349
+        },
+        {
+          "id": "25.4",
+          "title": "Microscopic Anatomy of the Kidney",
+          "startSec": 1723
+        },
+        {
+          "id": "25.5",
+          "title": "Physiology of Urine Formation",
+          "startSec": 2394
+        },
+        {
+          "id": "25.6",
+          "title": "Tubular Reabsorption",
+          "startSec": 3004
+        },
+        {
+          "id": "25.7",
+          "title": "Regulation of Renal Blood Flow",
+          "startSec": 4758
+        },
+        {
+          "id": "25.8",
+          "title": "Endocrine Regulation of Kidney Function",
+          "startSec": 5104
+        },
+        {
+          "id": "25.9",
+          "title": "Regulation of Fluid Volume and Composition",
+          "startSec": 5567
+        },
+        {
+          "id": "25.10",
+          "title": "The Urinary System and Homeostasis",
+          "startSec": 6275
+        }
+      ],
+      "reviewStartSec": 6797
+    },
+    {
+      "chapter": 26,
+      "course": 3,
+      "title": "Fluid, Electrolyte, and Acid-Base Balance",
+      "videoId": "GaQ1aN9l5xw",
+      "durationSec": 4266,
+      "durationLabel": "1h 11m",
+      "sections": [
+        {
+          "id": "26.1",
+          "title": "Body Fluids and Fluid Compartments",
+          "startSec": 99
+        },
+        {
+          "id": "26.2",
+          "title": "Water Balance",
+          "startSec": 991
+        },
+        {
+          "id": "26.3",
+          "title": "Electrolyte Balance",
+          "startSec": 1471
+        },
+        {
+          "id": "26.4",
+          "title": "Acid-Base Balance",
+          "startSec": 2502
+        },
+        {
+          "id": "26.5",
+          "title": "Disorders of Acid-Base Balance",
+          "startSec": 3318
+        }
+      ],
+      "reviewStartSec": 4011
+    },
+    {
+      "chapter": 27,
+      "course": 3,
+      "title": "The Reproductive System",
+      "videoId": "91qJLPOgV7Q",
+      "durationSec": 5586,
+      "durationLabel": "1h 33m",
+      "sections": [
+        {
+          "id": "27.1",
+          "title": "Anatomy and Physiology of the Testicular Reproductive System",
+          "startSec": 96
+        },
+        {
+          "id": "27.2",
+          "title": "Anatomy and Physiology of the Ovarian Reproductive System",
+          "startSec": 1858
+        },
+        {
+          "id": "27.3",
+          "title": "Development of the Male and Female Reproductive Systems",
+          "startSec": 4627
+        }
+      ],
+      "reviewStartSec": 5174
+    },
+    {
+      "chapter": 28,
+      "course": 3,
+      "title": "Development and Inheritance",
+      "videoId": "NtT_kO8WzQM",
+      "durationSec": 7439,
+      "durationLabel": "2h 03m",
+      "sections": [
+        {
+          "id": "28.1",
+          "title": "Fertilization",
+          "startSec": 75
+        },
+        {
+          "id": "28.2",
+          "title": "Embryonic Development",
+          "startSec": 824
+        },
+        {
+          "id": "28.3",
+          "title": "Fetal Development",
+          "startSec": 2159
+        },
+        {
+          "id": "28.4",
+          "title": "Changes During Pregnancy, Labor, and Birth",
+          "startSec": 2954
+        },
+        {
+          "id": "28.5",
+          "title": "Adjustments of the Infant at Birth and Postnatal Stages",
+          "startSec": 4135
+        },
+        {
+          "id": "28.6",
+          "title": "Lactation",
+          "startSec": 4689
+        },
+        {
+          "id": "28.7",
+          "title": "Patterns of Inheritance",
+          "startSec": 5212
+        }
+      ],
+      "reviewStartSec": 6856
+    }
+  ]
+}

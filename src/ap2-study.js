@@ -20,6 +20,7 @@ import {createRecordsStore,AP2_KEY} from './ap2-records.js';
 import {createExamScreens} from './ap2-exams.js';
 import {createTermMocks} from './term-mock.js';
 import {winterScopes,makeWinterMock} from './term-mock-winter.js';
+import {audiobookButtonHTML} from './audiobook-catalog.js';
 
 const atlasLinks = {
   '12.1':['Median nerve.r','Median nerve'], '13.2':['Anterior horn of spinal cord','Anterior horn of the spinal cord'],
@@ -60,7 +61,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
   function home() {
     const data=store.read();
     page(hero('STUDY STUDIO · CHAPTERS 12–20','Anatomy & Physiology II','Follow a signal from a neuron to an organ, then follow blood from the heart to the tissues.')+
-      `<div class="course-actions">${resume(data)} ${link('neuron','3D Neuron Studio ↗',true)} ${link('ap2-search','Search lessons')} ${link('atlas','Shared 3D Atlas')}</div><div class="ap2-unit-grid">${units.map(unit=>`<article class="course-card"><h2>${e(unit.title)}</h2><div class="ap2-chapter-list">${chapters.filter(ch=>unit.chapters.includes(ch.id)).map(ch=>`<a href="#ap2-chapter-${ch.id}"><b>${ch.id}</b><span>${e(ch.title)}<small>${chapterComplete(ch,data)} of ${ch.sections.length} sections studied</small></span><span aria-hidden="true">→</span></a>`).join('')}</div></article>`).join('')}</div>`);
+      `<div class="course-actions">${resume(data)} ${link('neuron','3D Neuron Studio ↗',true)} ${audiobookButtonHTML({course:2,label:'A&P II audiobooks',escape:e})} ${link('ap2-search','Search lessons')} ${link('atlas','Shared 3D Atlas')}</div><div class="ap2-unit-grid">${units.map(unit=>`<article class="course-card"><h2>${e(unit.title)}</h2><div class="ap2-chapter-list">${chapters.filter(ch=>unit.chapters.includes(ch.id)).map(ch=>`<a href="#ap2-chapter-${ch.id}"><b>${ch.id}</b><span>${e(ch.title)}<small>${chapterComplete(ch,data)} of ${ch.sections.length} sections studied</small></span><span aria-hidden="true">→</span></a>`).join('')}</div></article>`).join('')}</div>`);
     setLearningContext({course:'ap2',type:'study',label:'A&P II · Chapters 12–20',text:chapters.map(c=>c.title).join(', ')});
   }
   function practicals(){
@@ -119,7 +120,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
   const featuredOrgan={12:['peripheral-nerve','Watch a nerve impulse'],13:['ventricles','Trace cerebrospinal fluid'],14:['eye','Watch the lens focus'],15:['lacrimal','Follow tears through the lacrimal system'],16:['cranial-nerves','Trace the pupillary light reflex'],17:['thyroid','Watch thyroid hormone release'],18:['formed-elements','Follow oxygen on a red cell'],19:['heart','Watch a heartbeat'],20:['artery','Watch arterial caliber change']};
   function chapter(ch){
     const data=store.read();
-    page(hero('A&P II · CHAPTER '+ch.id,ch.title,ch.summary)+`<div class="course-actions">${link('ap2-lesson-'+(ch.sections.find(x=>!data.studied[x.id])||ch.sections[0]).id,'Continue chapter',true)}${ch.id===12?link('neuron','3D Neuron Studio ↗',true):''}${link('ap2-structures/chapter-'+ch.id,'Interactive 3D models')}${link('organs/'+featuredOrgan[ch.id][0],featuredOrgan[ch.id][1])}${link('ap2-exams/'+ch.id,'Chapter exam')}${link('ap2-writing-'+ch.id,'Written reasoning')}</div>
+    page(hero('A&P II · CHAPTER '+ch.id,ch.title,ch.summary)+`<div class="course-actions">${link('ap2-lesson-'+(ch.sections.find(x=>!data.studied[x.id])||ch.sections[0]).id,'Continue chapter',true)}${ch.id===12?link('neuron','3D Neuron Studio ↗',true):''}${audiobookButtonHTML({chapter:ch.id,label:'Play Chapter '+ch.id+' audiobook',escape:e})}${link('ap2-structures/chapter-'+ch.id,'Interactive 3D models')}${link('organs/'+featuredOrgan[ch.id][0],featuredOrgan[ch.id][1])}${link('ap2-exams/'+ch.id,'Chapter exam')}${link('ap2-writing-'+ch.id,'Written reasoning')}</div>
     <section class="course-card"><h2>Lessons</h2><div class="ap2-chapter-list">${ch.sections.map(s=>`<a href="#ap2-lesson-${s.id}"><b>${s.id}</b><span>${e(s.title)}<small>${e(s.objectives[0])}</small></span><span>${data.studied[s.id]?'Studied':'→'}</span></a>`).join('')}</div></section>`);
     setLearningContext({course:'ap2',type:'study',label:ch.title,reference:ch.sections[0].id,text:ch.summary});
   }
@@ -138,6 +139,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
       hero('A&P II · SECTION '+s.id,s.title)+
       `<nav class="ap2-tabs" aria-label="Lesson activities">${tabs.map(([key,label])=>`<a href="#${(key==='activity'?winterExploreRoute(s.id):base+(key==='read'?'':'/'+key))}" ${key===tab?'aria-current="page"':''}>${label}</a>`).join('')}</nav>
       <section class="course-card ap2-lesson-body"></section><div class="ap2-lesson-footer"><button type="button" data-studied aria-pressed="${studied}">${studied?'✓ Studied':'Mark studied'}</button>
+      ${audiobookButtonHTML({section:s.id,compact:true,escape:e})}
       <a href="${e(s.source)}" target="_blank" rel="noreferrer">Read OpenStax §${s.id} ↗</a><button type="button" data-course-tutor>Ask the tutor</button>
       ${sections[sections.indexOf(s)+1]?link('ap2-lesson-'+sections[sections.indexOf(s)+1].id,'Next section →'):link('ap2-exams','Open exams →')}</div>`);
     const body=root.querySelector('.ap2-lesson-body');
@@ -151,7 +153,7 @@ export function initAP2({root,escape:e,toast,dialog}) {
       const atlas=atlasLinks[s.id];
       const practical=neuralReviewStations[s.id]||circulationPracticals[s.id];
       const stationLink=practical?link('ap2-lesson-'+s.id+'/activity/'+practical.key,practical.title):'';
-      body.innerHTML=`<div class="ap2-lesson-text"><div>${s.paragraphs.map(p=>'<p>'+e(p)+'</p>').join('')}</div><aside><h2>Learning goals</h2><ul>${s.objectives.map(o=>'<li>'+e(o)+'</li>').join('')}</ul>${stationLink}${atlas?`<a class="course-link" href="?nerve=${encodeURIComponent(atlas[0])}#atlas">Locate ${e(atlas[1])} in 3D</a>`:''}</aside></div>`;
+      body.innerHTML=`<div class="ap2-lesson-text"><div>${s.paragraphs.map(p=>'<p>'+e(p)+'</p>').join('')}</div><aside><h2>Learning goals</h2><ul>${s.objectives.map(o=>'<li>'+e(o)+'</li>').join('')}</ul>${audiobookButtonHTML({section:s.id,label:'Listen to §'+s.id,escape:e})}${stationLink}${atlas?`<a class="course-link" href="?nerve=${encodeURIComponent(atlas[0])}#atlas">Locate ${e(atlas[1])} in 3D</a>`:''}</aside></div>`;
     } else if(tab==='figures') {
       const entries=art.length?art.map(f=>({...f,id:f.figure,src:'assets/ap2-figures/'+f.figure+'.webp'})):
         [{...plate,src:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(plate.svg)}];

@@ -203,3 +203,10 @@ The bone microanatomy panel, `plate-01.jpg`, carries **© 2006 Pearson Education
 | `plate-09.jpg` | Week 7 lab packet, page 7 | Synovial membrane |
 
 The [asset manifest](assets/mock-exam3/manifest.json) records source and derivative hashes, crop coordinates, displayed orientation, masks, target positions and inspection notes. Source credits also accompany each displayed figure. Full annotated packet pages, personal filesystem paths and identifying student annotations are not part of this package. The [mock-exam documentation](MOCK-EXAM-3.md) distinguishes the course evidence from the independently authored practice questions and grading rubrics.
+
+
+## Companion 28-chapter audiobook
+
+The embedded chapter audiobook playlist ([Libre Stacks on YouTube](https://www.youtube.com/playlist?list=PLFdDk-4TwWYY)) is a free, unmonetized spoken-word and diagram-synced companion adaptation of OpenStax *Anatomy and Physiology 2e*, J. Gordon Betts and contributing authors, © Rice University, licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Access the original textbook for free at [openstax.org](https://openstax.org/details/books/anatomy-and-physiology-2e).
+
+Chapters and section timestamps (`src/audiobook-data.json`) were produced locally using [AudiobookFromPDF](https://github.com/RorriMaesu/AudiobookFromPDF) (open-source). Osteon loads YouTube playback strictly on click using privacy-enhanced embeds (`youtube-nocookie.com`) so no third-party video requests occur until the learner chooses to play a chapter.
